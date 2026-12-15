@@ -4,6 +4,8 @@
     <string name="share_label">Add to Voice Tasks</string>
     <string name="widget_label">Speak a task</string>
     <string name="widget_text">Speak a task</string>
+    <string name="today_widget_label">Today</string>
+    <string name="today_empty">Nothing due today</string>
     <string name="shortcut_voice_short">Speak a task</string>
     <string name="shortcut_voice_long">Speak a new task</string>
 </resources>

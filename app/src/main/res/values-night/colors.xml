@@ -3,4 +3,8 @@
     <color name="accent">#0A84FF</color>
     <color name="launcher_bg">#007AFF</color>
     <color name="bg">#000000</color>
+    <color name="w_bg">#1C1C1E</color>
+    <color name="w_label">#FFFFFF</color>
+    <color name="w_label2">#98989F</color>
+    <color name="w_sep">#33FFFFFF</color>
 </resources>

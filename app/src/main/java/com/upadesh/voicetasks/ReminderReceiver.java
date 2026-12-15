@@ -77,6 +77,7 @@ public class ReminderReceiver extends BroadcastReceiver {
                 }
             });
             Alarms.rescheduleAll(c);
+            TodayWidget.updateAll(c);
             if (nm != null) nm.cancel(id.hashCode());
         } else if (ACTION_SNOOZE.equals(action)) {
             final long when = System.currentTimeMillis() + 60L * 60L * 1000L;
@@ -87,6 +88,7 @@ public class ReminderReceiver extends BroadcastReceiver {
             });
             String title = t != null ? t.optString("title", "Task") : intent.getStringExtra("title");
             Alarms.schedule(c, id, title == null ? "Task" : title, when);
+            TodayWidget.updateAll(c);
             if (nm != null) nm.cancel(id.hashCode());
         }
     }

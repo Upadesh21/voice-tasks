@@ -58,6 +58,9 @@ public final class Store {
             write(c, json);
         }
         Alarms.sync(c, old, json);
+        Briefing.schedule(c);
+        TodayWidget.updateAll(c);
+        Backup.maybeDaily(c, json);
     }
 
     public static JSONArray tasks(String json) {

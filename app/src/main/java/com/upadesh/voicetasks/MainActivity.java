@@ -435,6 +435,15 @@ public class MainActivity extends Activity implements VoiceInput.Listener {
         }
 
         @JavascriptInterface
+        public String lastBackup() { return Backup.lastLabel(MainActivity.this); }
+
+        @JavascriptInterface
+        public String backupNow() {
+            String err = Backup.now(MainActivity.this);
+            return err == null ? "ok" : err;
+        }
+
+        @JavascriptInterface
         public String version() {
             try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
             catch (Exception e) { return ""; }

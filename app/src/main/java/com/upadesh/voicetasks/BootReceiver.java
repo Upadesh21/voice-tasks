@@ -10,7 +10,12 @@ public class BootReceiver extends BroadcastReceiver {
     public void onReceive(Context c, Intent intent) {
         final PendingResult pr = goAsync();
         new Thread(() -> {
-            try { Alarms.rescheduleAll(c.getApplicationContext()); }
+            try {
+                Context app = c.getApplicationContext();
+                Alarms.rescheduleAll(app);
+                Briefing.schedule(app);
+                TodayWidget.updateAll(app);
+            }
             finally { pr.finish(); }
         }).start();
     }
