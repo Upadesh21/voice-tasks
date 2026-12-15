@@ -722,11 +722,33 @@
     return models[0] || null;
   }
 
+  // Ordered list of usable models: stable Flash first, then Flash-Lite, then previews.
+  function rankModels(raw) {
+    var data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    var names = (data.models || []).filter(function (m) {
+      var n = m.name || '';
+      return (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0 && /gemini/.test(n) && /flash/.test(n) &&
+        !/image|tts|live|audio|embed|vision|thinking|exp|robotics|computer/.test(n);
+    }).map(function (m) { return m.name.replace(/^models\//, ''); });
+    function ver(n) { var m = /gemini-(\d+(?:\.\d+)?)/.exec(n); return m ? parseFloat(m[1]) : 0; }
+    function score(n) {
+      var s = 0;
+      if (/preview/.test(n)) s += 100;
+      if (/lite/.test(n)) s += 10;
+      if (/latest/.test(n)) s += 1;
+      return s;
+    }
+    names.sort(function (a, b) { return score(a) - score(b) || ver(b) - ver(a) || a.length - b.length; });
+    var out = [];
+    names.forEach(function (n) { if (out.indexOf(n) < 0) out.push(n); });
+    return out.slice(0, 6);
+  }
+
   var api = {
     COMPANIES: COMPANIES, WORK: WORK, DEPTS: DEPTS, DEFAULT_KEYWORDS: DEFAULT_KEYWORDS,
     parseWhen: parseWhen, cleanTitle: cleanTitle, categorize: categorize, splitTasks: splitTasks,
     parseTask: parseTask, parseInput: parseInput, isChat: isChat, extractFromChat: extractFromChat,
-    parseMoney: parseMoney, geminiBody: geminiBody, geminiPrompt: geminiPrompt, genConfig: genConfig, parseShortcuts: parseShortcuts, looksLikeCommand: looksLikeCommand, blankSpans: blankSpans, parseGemini: parseGemini, pickModel: pickModel, localIso: localIso,
+    parseMoney: parseMoney, rankModels: rankModels, geminiBody: geminiBody, geminiPrompt: geminiPrompt, genConfig: genConfig, parseShortcuts: parseShortcuts, looksLikeCommand: looksLikeCommand, blankSpans: blankSpans, parseGemini: parseGemini, pickModel: pickModel, localIso: localIso,
     applyFixes: applyFixes, DEFAULT_FIXES: DEFAULT_FIXES, parseRepeat: parseRepeat, nextDue: nextDue, repeatLabel: repeatLabel,
     parsePriority: parsePriority, parsePerson: parsePerson
   };

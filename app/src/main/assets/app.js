@@ -1264,7 +1264,8 @@
       (it.open ? '<div class="rc-form">' + formHtml(it, { kind: 'review', noTitle: true }) + '</div>' : '') +
       '<button class="rc-more" data-r="expand">' + (it.open ? 'Hide details' : 'Edit details') + '</button></div>';
   }
-  function openReview(items, source, mode, ai, heard) {
+  function openReview(items, source, mode, ai, heard, opts) {
+    opts = opts || {};
     items = (items || []).map(function (it) {
       it.subtasks = (it.subtasks || []).map(function (s) { return typeof s === 'string' ? { id: newId(), text: s, done: false } : s; });
       if (it.remind == null) it.remind = true;
@@ -1277,16 +1278,16 @@
     if (!many) items[0].open = true;
     var title = many ? items.length + ' Tasks' : 'New Task';
     var top = '';
-    if (heard && source === 'voice') top = '<div class="heard">' + (ai ? '✦ ' : '') + 'Heard: <b>“' + h(heard) + '”</b></div>';
+    if (heard && source === 'voice') top = '<div class="heard" id="heardLine">' + (ai ? '✦ ' : '') + 'Heard: <b>“' + h(heard) + '”</b></div>';
     else if (ai) top = '<div class="heard">✦ Sorted by Gemini</div>';
     else if (mode === 'chat') top = '<div class="heard">From the chat. Untick anything you don’t need.</div>';
     var html = '<div class="grabber"></div><div class="sh-nav"><button class="nb" data-sh="close">Cancel</button><div class="sh-title">' + title + '</div><button class="nb strong right" id="saveBtn" data-sh="saveReview">Add</button></div>' +
-      '<div class="countdown hidden" id="cd"></div><div class="sh-body" id="reviewBody">' + top +
+      '<div class="countdown hidden" id="cd"></div><div class="sh-body" id="reviewBody">' + (opts.aiPending ? '<div class="ai-banner" id="aiBanner"><span class="mini-spin"></span><span>Gemini is tidying this up…</span></div>' : '') + top +
       '<div id="reviewCards">' + items.map(function (it, i) { return reviewCardHtml(it, i, many); }).join('') + '</div></div>';
-    openSheet(html, 'review', { items: items, source: source });
+    openSheet(html, 'review', { items: items, source: source, token: opts.token, aiPending: !!opts.aiPending, dirty: false });
     autoGrow($('sheet'));
     updateSaveBtn();
-    if (S().autoSave && source === 'voice' && !many && items[0].company && items[0].title) startCountdown();
+    if (!opts.aiPending && S().autoSave && source === 'voice' && !many && items[0].company && items[0].title) startCountdown();
   }
   function redrawReviewCard(i) {
     var cards = $('reviewCards'); if (!cards) return;
@@ -1411,31 +1412,53 @@
   function openCtx() {
     return state.tasks.filter(function (t) { return !t.done; }).sort(byDue).slice(0, 120);
   }
-  function geminiCall(kind, payload, cb, retried) {
+  // Calls Gemini with automatic retry and fallback to other models when one is busy.
+  function geminiCall(kind, payload, cb, att) {
+    att = att || { tried: [], retries: 0 };
+    var model = att.model || S().model || 'gemini-flash-latest';
+    var cfgSettings = Object.assign({}, S(), { model: model });
+    if (kind === 'text' && payload.generationConfig) payload.generationConfig = P.genConfig(cfgSettings);
     var id = 'g' + (++reqSeq);
-    var timer = setTimeout(function () { if (pending[id]) { delete pending[id]; cb(false, 'No connection: timed out'); } }, kind === 'audio' ? 90000 : 30000);
+    var timer = setTimeout(function () { if (pending[id]) { var f = pending[id]; delete pending[id]; f(false, 'No connection: timed out'); } }, kind === 'audio' ? 45000 : 15000);
     pending[id] = function (ok, text) {
       clearTimeout(timer);
-      if (!ok && !S().noThinkingCfg && /HTTP 400/.test(text) && /thinking/i.test(text)) {
-        S().noThinkingCfg = true; persist();
-        if (kind === 'text' && payload.generationConfig) payload.generationConfig = P.genConfig(S());
-        geminiCall(kind, payload, cb, retried); return;
+      if (ok) {
+        if (model !== S().model) { S().model = model; persist(); }
+        cb(true, text); return;
       }
-      if (!ok && !retried && /HTTP 404|not found for API|is not supported/i.test(text)) {
-        fixModel(function (m) { if (m) { if (kind === 'text' && payload.generationConfig) payload.generationConfig = P.genConfig(S()); geminiCall(kind, payload, cb, true); } else cb(false, text); });
+      text = String(text || '');
+      if (!S().noThinkingCfg && /HTTP 400/.test(text) && /thinking/i.test(text)) {
+        S().noThinkingCfg = true; persist(); geminiCall(kind, payload, cb, att); return;
+      }
+      var hardNet = /No connection|Unable to resolve/i.test(text) && !/timed out/i.test(text);
+      var transient = /HTTP (5\d\d|429)|timed out|overloaded|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand/i.test(text);
+      var notFound = /HTTP 404|not found for API|is not supported/i.test(text);
+      if (hardNet || /API key|API_KEY_INVALID|HTTP 403/i.test(text)) { cb(false, text); return; }
+      if (transient && att.retries < 1 && !/timed out/i.test(text)) {
+        att.retries++; setTimeout(function () { geminiCall(kind, payload, cb, att); }, 800); return;
+      }
+      if (transient || notFound) {
+        att.tried.push(model);
+        nextModel(att.tried, function (m) {
+          if (m && att.tried.length < 4) { att.model = m; att.retries = 0; geminiCall(kind, payload, cb, att); }
+          else cb(false, text);
+        });
         return;
       }
-      cb(ok, text);
+      cb(false, text);
     };
-    if (kind === 'audio') call('geminiAudio', id, S().apiKey, S().model || 'gemini-flash-latest', payload, JSON.stringify(P.genConfig(S())));
-    else call('gemini', id, S().apiKey, S().model || 'gemini-flash-latest', JSON.stringify(payload));
+    if (kind === 'audio') call('geminiAudio', id, S().apiKey, model, payload, JSON.stringify(P.genConfig(cfgSettings)));
+    else call('gemini', id, S().apiKey, model, JSON.stringify(payload));
   }
-  function fixModel(done) {
+  function nextModel(tried, done) {
+    function pick() { done((S().modelList || []).filter(function (x) { return tried.indexOf(x) < 0; })[0] || null); }
+    if (Array.isArray(S().modelList) && S().modelList.length && Date.now() - (S().modelListAt || 0) < 3 * 86400000) { pick(); return; }
     var id = 'm' + (++reqSeq);
+    var t = setTimeout(function () { if (pending[id]) { delete pending[id]; pick(); } }, 8000);
     pending[id] = function (ok, text) {
-      var m = null;
-      if (ok) { try { m = P.pickModel(text); } catch (e) {} }
-      if (m && m !== S().model) { S().model = m; persist(); done(m); } else done(null);
+      clearTimeout(t);
+      if (ok) { try { S().modelList = P.rankModels(text); S().modelListAt = Date.now(); persist(); } catch (e) {} }
+      pick();
     };
     call('listModels', id, S().apiKey);
   }
@@ -1456,24 +1479,70 @@
     if (!text) return;
     var now = new Date(), fixed = P.applyFixes(text, S().fixes), local = P.parseInput(fixed, now, S());
     if (!aiReady() || navigator.onLine === false) { openReview(local.tasks, source, local.mode, false, fixed); return; }
-    showThinking(local.mode === 'chat' ? 'Reading the chat' : (source === 'voice' ? 'Tidying up' : 'Understanding'), source === 'voice' ? fixed : '');
     var mode = local.mode === 'chat' ? 'chat' : 'text';
-    var withTasks = mode !== 'chat' && P.looksLikeCommand(fixed);
+    var command = mode !== 'chat' && P.looksLikeCommand(fixed);
+    var token = { id: Date.now() };
+    // Show the on-device result straight away; Gemini improves it when it answers.
+    var optimistic = !command && local.tasks.length > 0;
+    if (optimistic) openReview(local.tasks, source, local.mode, false, fixed, { aiPending: true, token: token });
+    else showThinking(mode === 'chat' ? 'Reading the chat' : (source === 'voice' ? 'Tidying up' : 'Understanding'), source === 'voice' ? fixed : '');
     function go(ctx, second) {
       geminiCall('text', P.geminiBody(fixed, mode, now, S(), ctx), function (ok, raw) {
-        if (!sheetCtx || sheetCtx.type !== 'loading') return;
-        if (ok) {
-          try {
-            var r = P.parseGemini(raw, now, S());
-            if (!second && !r.tasks.length && /NEED_TASKS/.test(r.answer)) { go(openCtx(), true); return; }
-            if (handleAi(r, source, fixed, local.mode)) return;
-          } catch (e) { console.log(e); }
+        var r = null;
+        if (ok) { try { r = P.parseGemini(raw, now, S()); } catch (e) { r = null; } }
+        if (r && !second && !r.tasks.length && /NEED_TASKS/.test(r.answer)) { go(openCtx(), true); return; }
+        if (!optimistic) {
+          if (!sheetCtx || sheetCtx.type !== 'loading') return;
+          if (r && handleAi(r, source, fixed, local.mode)) return;
+          openReview(local.tasks, source, local.mode, false, fixed);
+          if (!r) toast(friendlyErr(raw) + ' Sorted on this device.');
+          return;
         }
-        openReview(local.tasks, source, local.mode, false, fixed);
-        if (!ok) toast(friendlyErr(raw) + ' Sorted offline.');
+        if (!sheetCtx || sheetCtx.type !== 'review' || sheetCtx.token !== token) return;
+        if (!r) { setAiBanner('Sorted on this device · ' + friendlyErr(raw).replace(/\.$/, ''), 'muted'); afterAi(); return; }
+        var changes = r.action === 'edit' && r.edits.length, ask = r.action === 'ask';
+        if (changes || ask) {
+          if (!sheetCtx.dirty) { closeSheet(); setTimeout(function () { handleAi(r, source, fixed, local.mode); }, 280); }
+          else setAiBanner('Gemini thinks you meant to ' + (ask ? 'ask a question' : 'change existing tasks'), 'action', 'Show', function () { closeSheet(); setTimeout(function () { handleAi(r, source, fixed, local.mode); }, 280); });
+          return;
+        }
+        if (r.tasks.length) {
+          if (!sheetCtx.dirty) { replaceReviewItems(r.tasks.map(postFix), r.transcript || fixed); setAiBanner('✦ Tidied by Gemini', 'done'); }
+          else setAiBanner('✦ Gemini has a tidier version', 'action', 'Use it', function () { replaceReviewItems(r.tasks.map(postFix), r.transcript || fixed); setAiBanner('✦ Tidied by Gemini', 'done'); });
+        } else setAiBanner('✦ Checked by Gemini', 'done');
+        afterAi();
       });
     }
-    go(withTasks ? openCtx() : [], withTasks);
+    function afterAi() {
+      if (!sheetCtx || sheetCtx.type !== 'review') return;
+      sheetCtx.aiPending = false;
+      var it = sheetCtx.items;
+      if (S().autoSave && source === 'voice' && it.length === 1 && it[0].company && it[0].title && !sheetCtx.dirty) startCountdown();
+    }
+    go(command ? openCtx() : [], command);
+  }
+  function setAiBanner(text, kind, label, fn) {
+    var el = $('aiBanner'); if (!el) return;
+    el.className = 'ai-banner ' + (kind || '');
+    el.innerHTML = '<span>' + h(text) + '</span>' + (label ? '<button class="link" id="aiBannerBtn">' + h(label) + '</button>' : '');
+    if (label) $('aiBannerBtn').onclick = function (e) { e.stopPropagation(); fn(); };
+  }
+  function replaceReviewItems(items, heard) {
+    if (!sheetCtx || sheetCtx.type !== 'review') return;
+    items = items.map(function (it) {
+      it.subtasks = (it.subtasks || []).map(function (s) { return typeof s === 'string' ? { id: newId(), text: s, done: false } : s; });
+      if (it.remind == null) it.remind = true;
+      it.selected = true;
+      if (sheetCtx.source === 'voice') it.heardTitle = it.title;
+      return it;
+    });
+    var many = items.length > 1;
+    if (!many) items[0].open = true;
+    sheetCtx.items = items;
+    var t = $('sheet').querySelector('.sh-title'); if (t) t.textContent = many ? items.length + ' Tasks' : 'New Task';
+    var hd = $('heardLine'); if (hd && heard && sheetCtx.source === 'voice') hd.innerHTML = 'Heard: <b>“' + h(heard) + '”</b>';
+    $('reviewCards').innerHTML = items.map(function (it, i) { return reviewCardHtml(it, i, many); }).join('');
+    autoGrow($('sheet')); updateSaveBtn();
   }
 
   // ---------- voice ----------
@@ -1691,7 +1760,7 @@
       if (!ok) { o.textContent = friendlyErr(raw); o.style.color = 'var(--red)'; return; }
       try {
         var t = P.parseGemini(raw, new Date(), S()).tasks[0];
-        o.textContent = '✓ Works · “' + t.title + '”'; o.style.color = 'var(--green)';
+        o.textContent = '✓ Works (' + S().model + ')'; o.style.color = 'var(--green)';
         var mi = document.querySelector('[data-set="model"]'); if (mi) mi.value = S().model;
       } catch (e) { o.textContent = 'Unexpected reply'; }
     });
@@ -1891,12 +1960,12 @@
         var r = e.target.closest('[data-r]');
         if (r) {
           var rr = r.getAttribute('data-r');
-          if (rr === 'incl') it.selected = it.selected === false;
+          if (rr === 'incl') { it.selected = it.selected === false; sheetCtx.dirty = true; }
           else if (rr === 'expand') it.open = !it.open;
           redrawReviewCard(i); return;
         }
         var fa = e.target.closest('[data-a]');
-        if (fa && formAction(it, fa, 'review')) redrawReviewCard(i);
+        if (fa && formAction(it, fa, 'review')) { sheetCtx.dirty = true; redrawReviewCard(i); }
       }
     });
     sheet.addEventListener('input', function (e) {
@@ -1907,6 +1976,7 @@
       if (sheetCtx.type === 'review') {
         var card = e.target.closest('.rcard'); if (!card) return;
         var it = sheetCtx.items[+card.getAttribute('data-i')];
+        sheetCtx.dirty = true;
         if (e.target.classList.contains('grow')) autoGrow(card);
         var f = e.target.getAttribute('data-f');
         if (f && f !== 'due' && f !== 'repeat' && f !== 'newstep' && f !== 'early') formInput(it, e.target);

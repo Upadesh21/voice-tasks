@@ -575,3 +575,11 @@ body.compact .r-title { font-size: 16px; }
 .preview { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .preview::-webkit-scrollbar { display: none; }
 .pv { flex: none; }
+
+.ai-banner { display: flex; align-items: center; gap: 10px; margin: 2px 4px 12px; padding: 10px 14px; border-radius: 12px; background: var(--tint-soft); color: var(--tint); font-size: 14px; font-weight: 600; }
+.ai-banner span { flex: 1; }
+.ai-banner .link { flex: none; font-size: 14px; font-weight: 700; }
+.ai-banner.done { background: rgba(52,199,89,0.12); color: var(--money); }
+.ai-banner.muted { background: var(--fill); color: var(--label-2); font-weight: 500; }
+.ai-banner.action { background: rgba(255,149,0,0.14); color: var(--orange); }
+.mini-spin { flex: none !important; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite; }
