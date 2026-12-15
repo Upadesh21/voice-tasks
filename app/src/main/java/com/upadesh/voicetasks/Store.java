@@ -51,16 +51,25 @@ public final class Store {
         }
     }
 
+    private static final java.util.concurrent.ExecutorService BG = java.util.concurrent.Executors.newSingleThreadExecutor();
+
     public static void saveAndSchedule(Context c, String json) {
-        String old;
+        final String old;
         synchronized (Store.class) {
             old = read(c);
             write(c, json);
         }
-        Alarms.sync(c, old, json);
-        Briefing.schedule(c);
-        TodayWidget.updateAll(c);
-        Backup.maybeDaily(c, json);
+        final Context app = c.getApplicationContext();
+        BG.execute(() -> afterChange(app, old, json));
+    }
+
+    /** Everything that follows a data change: alarms, briefing, widget, backup, calendar. */
+    static void afterChange(Context c, String old, String json) {
+        try { Alarms.sync(c, old, json); } catch (Exception ignored) { }
+        try { Briefing.schedule(c); } catch (Exception ignored) { }
+        try { TodayWidget.updateAll(c); } catch (Exception ignored) { }
+        try { Backup.maybeDaily(c, json); } catch (Exception ignored) { }
+        try { CalendarSync.sync(c, json); } catch (Exception ignored) { }
     }
 
     public static JSONArray tasks(String json) {

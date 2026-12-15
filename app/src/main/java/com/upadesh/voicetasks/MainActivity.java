@@ -40,11 +40,16 @@ public class MainActivity extends Activity implements VoiceInput.Listener {
     private static final int REQ_IMPORT = 13;
     private static final int REQ_NOTIFY = 14;
     private static final int REQ_MIC = 15;
+    private static final int REQ_CAL = 16;
+    public static final String ACTION_PASTE = "com.upadesh.voicetasks.PASTE";
+    public static final String ACTION_MONEY = "com.upadesh.voicetasks.MONEY";
 
     private WebView web;
     private volatile boolean pageReady = false;
     private String pendingShared = null;
     private boolean pendingVoice = false;
+    private String pendingAction = null;
+    private String pendingFileName = null, pendingFileMime = null;
     private String pendingExport = null;
     private VoiceInput voice;
     private String micWaitMode = null;
@@ -62,7 +67,8 @@ public class MainActivity extends Activity implements VoiceInput.Listener {
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
         ws.setAllowFileAccess(true);
-        ws.setTextZoom(100);
+        float scale = getResources().getConfiguration().fontScale;
+        ws.setTextZoom(Math.max(85, Math.min(135, Math.round(scale * 100))));
         ws.setMediaPlaybackRequiresUserGesture(false);
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         web.addJavascriptInterface(new Bridge(), "Android");
@@ -133,6 +139,10 @@ public class MainActivity extends Activity implements VoiceInput.Listener {
             if (text != null && text.length() > 0) pendingShared = text.toString();
         } else if (ACTION_VOICE.equals(action)) {
             pendingVoice = true;
+        } else if (ACTION_PASTE.equals(action)) {
+            pendingAction = "paste";
+        } else if (ACTION_MONEY.equals(action)) {
+            pendingAction = "money";
         }
         i.setAction(Intent.ACTION_MAIN);
     }
@@ -145,6 +155,10 @@ public class MainActivity extends Activity implements VoiceInput.Listener {
         } else if (pendingVoice) {
             pendingVoice = false;
             js("App.voice()");
+        } else if (pendingAction != null) {
+            String a = pendingAction;
+            pendingAction = null;
+            js("App.action(" + JSONObject.quote(a) + ")");
         }
     }
 
@@ -197,6 +211,9 @@ public class MainActivity extends Activity implements VoiceInput.Listener {
             micWaitMode = null;
             if (ok && mode != null) startVoice(mode, lang);
             else js("App.onVoiceError(" + JSONObject.quote("Voice needs microphone access. Allow it in App info → Permissions.") + ")");
+        } else if (requestCode == REQ_CAL) {
+            boolean ok = CalendarSync.hasPermission(this);
+            js("App.onCalendarPermission(" + ok + ")");
         }
     }
 
@@ -267,6 +284,7 @@ public class MainActivity extends Activity implements VoiceInput.Listener {
                 JSONObject o = new JSONObject();
                 if (pendingShared != null) { o.put("shared", pendingShared); pendingShared = null; }
                 else if (pendingVoice) { o.put("voice", true); pendingVoice = false; }
+                else if (pendingAction != null) { o.put("action", pendingAction); pendingAction = null; }
                 return o.toString();
             } catch (Exception e) { return "{}"; }
         }
@@ -287,9 +305,9 @@ public class MainActivity extends Activity implements VoiceInput.Listener {
         public void voiceCancel() { runOnUiThread(() -> voice.cancel()); }
 
         @JavascriptInterface
-        public void geminiAudio(final String reqId, final String key, final String model, final String prompt) {
+        public void geminiAudio(final String reqId, final String key, final String model, final String prompt, final String genCfg) {
             new Thread(() -> {
-                String[] r = voice.sendRecordingToGemini(key, model, prompt);
+                String[] r = voice.sendRecordingToGemini(key, model, prompt, genCfg);
                 js("App.onGemini(" + JSONObject.quote(reqId) + "," + ("ok".equals(r[0]) ? "true" : "false") + "," + JSONObject.quote(r[1]) + ")");
             }).start();
         }
@@ -432,6 +450,30 @@ public class MainActivity extends Activity implements VoiceInput.Listener {
                 int effect = "success".equals(type) ? VibrationEffect.EFFECT_CLICK : VibrationEffect.EFFECT_TICK;
                 v.vibrate(VibrationEffect.createPredefined(effect));
             } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public boolean calendarPermission() { return CalendarSync.hasPermission(MainActivity.this); }
+
+        @JavascriptInterface
+        public void requestCalendarPermission() {
+            runOnUiThread(() -> requestPermissions(new String[]{ Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR }, REQ_CAL));
+        }
+
+        @JavascriptInterface
+        public String listCalendars() { return CalendarSync.listCalendars(MainActivity.this); }
+
+        @JavascriptInterface
+        public void exportFile(final String name, final String mime, final String content) {
+            runOnUiThread(() -> {
+                pendingExport = content;
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType(mime == null || mime.isEmpty() ? "text/plain" : mime);
+                i.putExtra(Intent.EXTRA_TITLE, name);
+                try { startActivityForResult(i, REQ_EXPORT); }
+                catch (Exception e) { js("App.toast('No file picker available')"); }
+            });
         }
 
         @JavascriptInterface

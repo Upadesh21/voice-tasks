@@ -8,4 +8,8 @@
     <string name="today_empty">Nothing due today</string>
     <string name="shortcut_voice_short">Speak a task</string>
     <string name="shortcut_voice_long">Speak a new task</string>
+    <string name="shortcut_paste">Paste a chat</string>
+    <string name="shortcut_paste_long">Turn a copied chat into tasks</string>
+    <string name="shortcut_money">Add a payment</string>
+    <string name="shortcut_money_long">Record an invoice or payment</string>
 </resources>

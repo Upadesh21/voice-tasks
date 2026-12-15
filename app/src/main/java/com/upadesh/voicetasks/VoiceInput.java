@@ -112,7 +112,7 @@ final class VoiceInput {
     }
 
     /** Sends the last recording plus the instruction text to Gemini. Returns {"ok"|"error", body}. Runs on a background thread. */
-    String[] sendRecordingToGemini(String key, String model, String prompt) {
+    String[] sendRecordingToGemini(String key, String model, String prompt, String genCfg) {
         try {
             if (!audioFile.exists() || audioFile.length() == 0) return new String[]{ "error", "No recording found" };
             byte[] bytes;
@@ -132,7 +132,10 @@ final class VoiceInput {
             JSONObject content = new JSONObject().put("role", "user").put("parts", parts);
             JSONObject body = new JSONObject();
             body.put("contents", new JSONArray().put(content));
-            body.put("generationConfig", new JSONObject().put("temperature", 0.2).put("responseMimeType", "application/json"));
+            JSONObject cfg;
+            try { cfg = genCfg == null || genCfg.isEmpty() ? null : new JSONObject(genCfg); } catch (Exception e) { cfg = null; }
+            if (cfg == null) cfg = new JSONObject().put("temperature", 0.2).put("responseMimeType", "application/json");
+            body.put("generationConfig", cfg);
             String url = "https://generativelanguage.googleapis.com/v1beta/models/" + model.trim() + ":generateContent";
             return Http.request("POST", url, key, body.toString());
         } catch (Exception e) {

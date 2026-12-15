@@ -19,6 +19,7 @@ public class ReminderReceiver extends BroadcastReceiver {
     public static final String ACTION_FIRE = "com.upadesh.voicetasks.FIRE";
     public static final String ACTION_DONE = "com.upadesh.voicetasks.DONE";
     public static final String ACTION_SNOOZE = "com.upadesh.voicetasks.SNOOZE";
+    public static final String ACTION_EARLY = "com.upadesh.voicetasks.EARLY";
     public static final String CHANNEL = "reminders";
 
     public static void ensureChannel(Context c) {
@@ -39,7 +40,9 @@ public class ReminderReceiver extends BroadcastReceiver {
         if (id == null) return;
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
 
-        if (ACTION_FIRE.equals(action)) {
+        if (ACTION_EARLY.equals(action)) {
+            showEarly(c, nm, id);
+        } else if (ACTION_FIRE.equals(action)) {
             show(c, nm, id, intent.getStringExtra("title"));
         } else if (ACTION_DONE.equals(action)) {
             final long now = System.currentTimeMillis();
@@ -76,8 +79,7 @@ public class ReminderReceiver extends BroadcastReceiver {
                     break;
                 }
             });
-            Alarms.rescheduleAll(c);
-            TodayWidget.updateAll(c);
+            Store.afterChange(c, "", Store.read(c));
             if (nm != null) nm.cancel(id.hashCode());
         } else if (ACTION_SNOOZE.equals(action)) {
             final long when = System.currentTimeMillis() + 60L * 60L * 1000L;
@@ -88,7 +90,7 @@ public class ReminderReceiver extends BroadcastReceiver {
             });
             String title = t != null ? t.optString("title", "Task") : intent.getStringExtra("title");
             Alarms.schedule(c, id, title == null ? "Task" : title, when);
-            TodayWidget.updateAll(c);
+            Store.afterChange(c, "", Store.read(c));
             if (nm != null) nm.cancel(id.hashCode());
         }
     }
@@ -139,6 +141,28 @@ public class ReminderReceiver extends BroadcastReceiver {
         } catch (SecurityException ignored) {
             // Notification permission not granted.
         }
+    }
+
+    private void showEarly(Context c, NotificationManager nm, String id) {
+        if (nm == null) return;
+        ensureChannel(c);
+        JSONObject t = Store.findTask(c, id);
+        if (t == null || t.optBoolean("done", false)) return;
+        long mins = Math.max(1, (t.optLong("due") - System.currentTimeMillis()) / 60000L);
+        String when = mins >= 1440 ? "Tomorrow" : mins >= 60 ? "In " + Math.round(mins / 60.0) + (Math.round(mins / 60.0) == 1 ? " hour" : " hours") : "In " + mins + " min";
+        Intent open = new Intent(c, MainActivity.class);
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent openPi = PendingIntent.getActivity(c, (id + "#e").hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(c, CHANNEL)
+                .setSmallIcon(R.drawable.ic_notif)
+                .setColor(Color.rgb(0, 122, 255))
+                .setContentTitle(when + ": " + t.optString("title", "Task"))
+                .setContentText("Heads-up before it's due")
+                .setCategory(Notification.CATEGORY_REMINDER)
+                .setAutoCancel(true)
+                .setContentIntent(openPi)
+                .build();
+        try { nm.notify((id + "#early").hashCode(), n); } catch (SecurityException ignored) { }
     }
 
     private PendingIntent actionPi(Context c, String id, String action) {

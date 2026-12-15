@@ -29,6 +29,10 @@
     chart: 'M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z',
     left: 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z',
     right: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
+    money: 'M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4z',
+    arrowIn: 'M20 5.41 18.59 4 7 15.59V9H5v10h10v-2H8.41z',
+    arrowOut: 'M9 5v2h6.59L4 18.59 5.41 20 17 8.41V15h2V5z',
+    doc: 'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
     note: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z'
   };
   function svg(n) { return '<svg viewBox="0 0 24 24"><path d="' + IC[n] + '"/></svg>'; }
@@ -41,23 +45,25 @@
     { id: 'waiting', name: 'Waiting on', icon: 'person', color: 'var(--indigo)' },
     { id: 'done', name: 'Done', icon: 'check', color: 'var(--green)' },
     { id: 'calendar', name: 'Calendar', icon: 'calendar', color: 'var(--pink)' },
-    { id: 'progress', name: 'Progress', icon: 'chart', color: 'var(--mint)' }
+    { id: 'progress', name: 'Progress', icon: 'chart', color: 'var(--mint)' },
+    { id: 'money', name: 'Payments', icon: 'money', color: 'var(--money)' }
   ];
   var DEPT_COLORS = { 'Mobile App': 'var(--blue)', 'Web': 'var(--teal)', 'Design/UI-UX': 'var(--purple)', 'Marketing': 'var(--orange)', 'Support': 'var(--red)', 'Onboarding': 'var(--green)', 'Business & Admin': 'var(--indigo)', 'Misc': 'var(--gray)' };
   var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  var EARLY = [[-1, 'Default'], [0, 'None'], [15, '15 min before'], [60, '1 hour before'], [1440, '1 day before']];
   var REPEATS = [['none', 'Never'], ['daily', 'Every day'], ['workdays', 'Workdays'], ['weekly', 'Every week'], ['biweekly', 'Every 2 weeks'], ['monthly', 'Every month'], ['yearly', 'Every year']];
 
   // ---------- state ----------
-  var state = { tasks: [], settings: defaults(), list: 'today', dept: 'all', q: '', selected: null, week: null, calDay: null };
-  var sheetCtx = null, reqSeq = 0, pending = {}, toastTimer = null, saveTimer = null, ignoreClick = 0;
+  var state = { tasks: [], settings: defaults(), list: 'today', dept: 'all', q: '', selected: null, week: null, calDay: null, money: [], moneyTab: 'clients', moneyFilter: 'all', flash: {} };
+  var sheetDraft = null, sheetCtx = null, reqSeq = 0, pending = {}, toastTimer = null, saveTimer = null, ignoreClick = 0;
   var voice = { active: false, mode: null, start: 0, timer: null, lastPrompt: null };
 
   function defaults() {
     return {
-      ai: false, apiKey: '', model: 'gemini-flash-latest', voiceEngine: 'auto', voiceLang: '', defaultTime: '09:00',
+      ai: false, apiKey: '', model: 'gemini-flash-latest', voiceEngine: 'live', voiceLang: '', defaultTime: '09:00',
       defaultWorkCompany: 'OrderQ', autoSave: true, appearance: 'auto', weekend: [6], people: [],
       fixes: clone(P.DEFAULT_FIXES), keywords: clone(P.DEFAULT_KEYWORDS), onboarded: false,
-      briefing: true, briefingTime: '08:00', autoBackup: true
+      briefing: true, briefingTime: '08:00', autoBackup: true, accent: 'blue', density: 'comfortable', defaultEarly: 0, calSync: false, calId: 0, calName: '', noThinkingCfg: false, learned: true
     };
   }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -86,6 +92,7 @@
     try {
       var d = JSON.parse(raw);
       state.tasks = Array.isArray(d.tasks) ? d.tasks : [];
+      state.money = Array.isArray(d.money) ? d.money : [];
       var s = Object.assign(defaults(), d.settings || {});
       var def = P.DEFAULT_KEYWORDS, kw = s.keywords || {};
       kw.companies = Object.assign({}, def.companies, kw.companies || {});
@@ -94,16 +101,17 @@
       if (!Array.isArray(s.fixes)) s.fixes = clone(P.DEFAULT_FIXES);
       if (!Array.isArray(s.people)) s.people = [];
       if (!Array.isArray(s.weekend)) s.weekend = [6];
+      if (s.voiceEngine === 'auto') s.voiceEngine = 'live';
       state.settings = s;
     } catch (e) { toast('Couldn’t read saved data'); }
   }
   function reloadTasks() {
     var raw = call('load') || '';
-    try { var d = JSON.parse(raw); if (Array.isArray(d.tasks)) state.tasks = d.tasks; } catch (e) {}
+    try { var d = JSON.parse(raw); if (Array.isArray(d.tasks)) state.tasks = d.tasks; if (Array.isArray(d.money)) state.money = d.money; } catch (e) {}
   }
   function persist() {
     clearTimeout(saveTimer); saveTimer = null;
-    call('save', JSON.stringify({ version: 2, tasks: state.tasks, settings: state.settings }));
+    call('save', JSON.stringify({ version: 3, tasks: state.tasks, money: state.money, settings: state.settings }));
   }
   function persistSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(persist, 400); }
   function findTask(id) { for (var i = 0; i < state.tasks.length; i++) if (state.tasks[i].id === id) return state.tasks[i]; return null; }
@@ -164,6 +172,7 @@
   function count(id) {
     var now = new Date();
     if (id === 'progress') return '';
+    if (id === 'money') return state.money.filter(function (m) { return m.type === 'invoice' && m.status !== 'paid'; }).length || '';
     if (id === 'calendar') {
       var ws = weekStart(now), we = new Date(ws); we.setDate(we.getDate() + 7);
       return state.tasks.filter(function (t) { return !t.done && t.due && t.due >= ws.getTime() && t.due < we.getTime(); }).length;
@@ -273,7 +282,7 @@
     var star = t.done ? '' : '<button class="r-star ' + (t.focus ? 'on' : '') + '" data-act="focus" aria-label="Top 3">' + svg(t.focus ? 'star' : 'starO') + '</button>';
     return '<div class="row-wrap" data-id="' + h(t.id) + '">' +
       (mini ? '' : '<div class="swipe-left-bg hidden">' + svg('check') + '</div><div class="swipe-actions hidden"><button class="sa-later" data-sa="later">' + svg('later') + 'Tomorrow</button><button class="sa-del" data-sa="del">' + svg('trash') + 'Delete</button></div>') +
-      '<div class="row ' + (t.done ? 'done ' : '') + (state.selected === t.id ? 'sel' : '') + '" style="--c:' + (t.company ? coColor(t.company) : 'var(--label-3)') + '">' +
+      '<div class="row ' + (t.done ? 'done ' : '') + (state.selected === t.id ? 'sel ' : '') + (state.flash[t.id] ? 'flash' : '') + '" style="--c:' + (t.company ? coColor(t.company) : 'var(--label-3)') + '">' +
       '<button class="circle" data-act="complete" aria-label="Complete"></button>' +
       '<div class="r-main"><div class="r-title">' + (t.priority ? '<span class="bang">!</span>' : '') + h(t.title) + '</div>' +
       (sub.length ? '<div class="r-sub">' + sub.join('') + '</div>' : '') +
@@ -285,12 +294,13 @@
     $('title').textContent = info.name;
     $('title').style.color = state.list === 'today' || state.list === 'all' ? '' : info.color;
     $('navTitle').textContent = info.name;
-    var fullMain = state.list === 'calendar' || state.list === 'progress';
+    var fullMain = state.list === 'calendar' || state.list === 'progress' || state.list === 'money';
+    updateComposerHint();
     document.body.classList.toggle('no-detail', fullMain);
     if (fullMain) {
       renderQuickLists();
       $('chips').innerHTML = '';
-      if (state.list === 'calendar') renderCalendar(); else renderDashboard();
+      if (state.list === 'calendar') renderCalendar(); else if (state.list === 'money') renderMoney(); else renderDashboard();
       return;
     }
     var secs = sections(state.list), total = 0;
@@ -494,6 +504,422 @@
     $('list').innerHTML = '<div class="dash">' + html + '</div>';
   }
 
+  // ---------- payments ----------
+  var MONEY_TYPES = [['in', 'Received'], ['out', 'Paid out'], ['invoice', 'Invoice']];
+  var METHOD_LIST = ['Bank', 'Fonepay', 'Stripe', 'Card', 'Cash', 'PayPal', 'Zelle', 'Other'];
+  function usd(cents, sign) {
+    var v = (cents || 0) / 100, abs = Math.abs(v);
+    var s = abs.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: abs % 1 ? 2 : 0, maximumFractionDigits: 2 });
+    if (sign === '+') return '+' + s;
+    if (sign === '-') return '−' + s;
+    return (v < 0 ? '−' : '') + s;
+  }
+  function initials(name) {
+    var p = String(name || '?').replace(/[^A-Za-z0-9& ]/g, ' ').trim().split(/\s+/);
+    return ((p[0] || '?').charAt(0) + (p[1] ? p[1].charAt(0) : (p[0] || '').charAt(1) || '')).toUpperCase();
+  }
+  function partyKey(n) { return String(n || '').trim().toLowerCase(); }
+  function knownParties() {
+    var seen = {}, out = [];
+    state.money.slice().sort(function (a, b) { return (b.date || 0) - (a.date || 0); }).forEach(function (m) {
+      var k = partyKey(m.party); if (k && !seen[k]) { seen[k] = 1; out.push(m.party.trim()); }
+    });
+    return out;
+  }
+  function companyForParty(name) {
+    var k = partyKey(name), hit = state.money.filter(function (m) { return partyKey(m.party) === k && m.company; }).sort(function (a, b) { return b.date - a.date; })[0];
+    return hit ? hit.company : null;
+  }
+  function clientStats() {
+    var map = {};
+    state.money.forEach(function (m) {
+      var k = partyKey(m.party) || '(no name)';
+      var c = map[k] || (map[k] = { name: m.party ? m.party.trim() : 'No name', received: 0, paidOut: 0, invoiced: 0, owed: 0, last: 0, lastIn: 0, count: 0, company: null, unpaid: 0 });
+      c.count++;
+      if (m.date > c.last) { c.last = m.date; if (m.company) c.company = m.company; }
+      if (!c.company && m.company) c.company = m.company;
+      if (m.type === 'in') { c.received += m.amount; if (m.date > c.lastIn) c.lastIn = m.date; }
+      else if (m.type === 'out') c.paidOut += m.amount;
+      else if (m.type === 'invoice') { c.invoiced += m.amount; if (m.status !== 'paid') { c.owed += m.amount; c.unpaid++; } }
+    });
+    return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return b.owed - a.owed || b.last - a.last; });
+  }
+  function monthKey(ts) { var d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); }
+
+  function renderMoney() {
+    var now = new Date(), mk = monthKey(now.getTime());
+    var month = state.money.filter(function (m) { return monthKey(m.date) === mk; });
+    var inM = sumOf(month, 'in'), outM = sumOf(month, 'out');
+    var owed = state.money.filter(function (m) { return m.type === 'invoice' && m.status !== 'paid'; }).reduce(function (a, m) { return a + m.amount; }, 0);
+    var allIn = sumOf(state.money, 'in');
+    $('subtitle').textContent = state.money.length ? usd(inM) + ' received in ' + now.toLocaleDateString([], { month: 'long' }) : 'Track invoices and payments';
+    var html = '<div class="money-hero">' +
+      '<div class="mh-card"><div class="mh-l">Received · ' + now.toLocaleDateString([], { month: 'short' }) + '</div><div class="mh-n in">' + usd(inM) + '</div></div>' +
+      '<div class="mh-card"><div class="mh-l">Paid out · ' + now.toLocaleDateString([], { month: 'short' }) + '</div><div class="mh-n">' + usd(outM) + '</div></div>' +
+      '<div class="mh-card"><div class="mh-l">Still owed</div><div class="mh-n ' + (owed ? 'owed' : '') + '">' + usd(owed) + '</div></div>' +
+      '<div class="mh-card"><div class="mh-l">Received · all time</div><div class="mh-n">' + usd(allIn) + '</div></div></div>';
+    html += '<div class="money-bar"><div class="seg money-seg">' +
+      [['clients', 'Clients'], ['activity', 'Activity']].map(function (o) { return '<button class="' + (state.moneyTab === o[0] ? 'on' : '') + '" data-mtab="' + o[0] + '">' + o[1] + '</button>'; }).join('') +
+      '</div><button class="btn sm fill" data-mnew="1">' + svg('plus') + ' New</button>' +
+      (state.money.length ? '<button class="btn sm" data-mexport="1">Export</button>' : '') + '</div>';
+    if (!state.money.length) {
+      html += '<div class="empty"><div class="e-ico">' + svg('money') + '</div><b>No payments yet</b>Tap the mic and say<br>“Received $1,200 from Taaza for December”<br>or “Invoiced Yak & Spice $800 for setup”.</div>';
+    } else if (state.moneyTab === 'clients') {
+      var q = state.q.trim().toLowerCase();
+      var clients = clientStats().filter(function (c) { return !q || c.name.toLowerCase().indexOf(q) >= 0; });
+      html += '<div class="client-grid">' + clients.map(function (c) {
+        var vendor = !c.received && !c.invoiced && c.paidOut;
+        return '<button class="client-card" data-client="' + h(c.name) + '">' +
+          '<div class="cc-top"><span class="cc-av" style="background:' + coColor(c.company) + '">' + h(initials(c.name)) + '</span>' +
+          '<div class="cc-id"><div class="cc-name">' + h(c.name) + '</div><div class="cc-co">' + h(c.company || (vendor ? 'Vendor' : 'Client')) + '</div></div>' +
+          (c.unpaid ? '<span class="cc-badge">' + c.unpaid + ' unpaid</span>' : '') + '</div>' +
+          '<div class="cc-amt-l">' + (vendor ? 'Paid out' : 'Received') + '</div><div class="cc-amt">' + usd(vendor ? c.paidOut : c.received) + '</div>' +
+          '<div class="cc-row"><span>Invoiced <b>' + usd(c.invoiced) + '</b></span><span class="' + (c.owed ? 'owed' : '') + '">Owed <b>' + usd(c.owed) + '</b></span></div>' +
+          '<div class="cc-last">' + (c.lastIn ? 'Last payment ' + h(dayName(new Date(c.lastIn), now)) : 'No payments yet') + '</div></button>';
+      }).join('') + '</div>';
+    } else {
+      var f = state.moneyFilter;
+      html += '<div class="chips mchips">' + [['all', 'All'], ['in', 'Received'], ['out', 'Paid out'], ['invoice', 'Invoices'], ['unpaid', 'Unpaid']].map(function (o) {
+        return '<button class="chip ' + (f === o[0] ? 'on' : '') + '" data-mfilter="' + o[0] + '">' + o[1] + '</button>';
+      }).join('') + '</div>';
+      var list = state.money.filter(function (m) {
+        if (f === 'unpaid') return m.type === 'invoice' && m.status !== 'paid';
+        if (f !== 'all' && m.type !== f) return false;
+        var q2 = state.q.trim().toLowerCase();
+        return !q2 || (m.party + ' ' + m.note + ' ' + (m.tags || []).join(' ') + ' ' + m.invoiceNo).toLowerCase().indexOf(q2) >= 0;
+      }).sort(function (a, b) { return b.date - a.date || b.createdAt - a.createdAt; });
+      var groups = {}, order = [];
+      list.forEach(function (m) { var k = monthKey(m.date); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(m); });
+      html += order.map(function (k) {
+        var g = groups[k], d = new Date(g[0].date);
+        return '<div class="sec"><div class="sec-h"><h3>' + h(d.toLocaleDateString([], { month: 'long', year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined })) + '</h3><span class="ct">' +
+          (sumOf(g, 'in') ? '<span class="in">' + usd(sumOf(g, 'in'), '+') + '</span>' : '') + (sumOf(g, 'out') ? ' · ' + usd(sumOf(g, 'out'), '-') : '') + '</span></div><div class="card-list">' +
+          g.map(moneyRow).join('') + '</div></div>';
+      }).join('') || '<div class="cal-empty">Nothing here.</div>';
+    }
+    $('list').innerHTML = '<div class="money">' + html + '</div>';
+  }
+  function sumOf(list, type) { return list.filter(function (m) { return m.type === type; }).reduce(function (a, m) { return a + (m.amount || 0); }, 0); }
+  function moneyRow(m) {
+    var icon = m.type === 'in' ? 'arrowIn' : m.type === 'out' ? 'arrowOut' : 'doc';
+    var sub = [h(dayName(new Date(m.date), new Date()))];
+    if (m.invoiceNo) sub.push('#' + h(m.invoiceNo));
+    if (m.method) sub.push(h(m.method));
+    if (m.note) sub.push(h(m.note));
+    var tags = (m.tags || []).map(function (t) { return '<span class="mtag">#' + h(t) + '</span>'; }).join('');
+    var amt = m.type === 'in' ? '<span class="m-amt in">' + usd(m.amount, '+') + '</span>' :
+      m.type === 'out' ? '<span class="m-amt">' + usd(m.amount, '-') + '</span>' :
+      '<span class="m-amt inv">' + usd(m.amount) + '</span><span class="m-status ' + (m.status === 'paid' ? 'paid' : 'unpaid') + '">' + (m.status === 'paid' ? 'Paid' : 'Unpaid') + '</span>';
+    return '<button class="m-row" data-mid="' + h(m.id) + '"><span class="m-ico ' + m.type + '">' + svg(icon) + '</span>' +
+      '<span class="m-main"><span class="m-party">' + h(m.party || (m.type === 'out' ? 'Expense' : 'Payment')) + '</span><span class="m-sub">' + sub.join(' · ') + '</span>' + (tags ? '<span class="m-tags">' + tags + '</span>' : '') + '</span>' +
+      '<span class="m-right">' + amt + '</span></button>';
+  }
+
+  function moneyFormHtml(m) {
+    var date = new Date(m.date || Date.now()), ds = date.getFullYear() + '-' + ('0' + (date.getMonth() + 1)).slice(-2) + '-' + ('0' + date.getDate()).slice(-2);
+    var parties = knownParties();
+    var allTags = {}; state.money.forEach(function (x) { (x.tags || []).forEach(function (t) { allTags[t] = 1; }); });
+    var html = '<datalist id="partyList">' + parties.map(function (p) { return '<option value="' + h(p) + '">'; }).join('') + '</datalist>';
+    html += '<div class="fgroup"><div class="fblock"><div class="seg">' + MONEY_TYPES.map(function (t) {
+      return '<button class="' + (m.type === t[0] ? 'on' : '') + '" data-ma="type" data-v="' + t[0] + '">' + t[1] + '</button>';
+    }).join('') + '</div></div>' +
+      '<div class="amount-row"><span class="cur">$</span><input class="amount-in" data-mf="amount" inputmode="decimal" placeholder="0" value="' + (m.amount != null ? (m.amount / 100).toFixed(m.amount % 100 ? 2 : 0) : '') + '"></div></div>';
+    html += '<div class="fgroup">' +
+      '<div class="frow"><div class="k">' + (m.type === 'out' ? 'Paid to' : m.type === 'invoice' ? 'Client' : 'From') + '</div><input class="inl" data-mf="party" list="partyList" placeholder="Name" value="' + h(m.party || '') + '" style="color:var(--label)"></div>' +
+      '<div class="frow"><div class="k">Date</div><input class="inl" type="date" data-mf="date" value="' + ds + '"></div>';
+    if (m.type === 'invoice') {
+      html += '<div class="frow"><div class="k">Invoice #</div><input class="inl" data-mf="invoiceNo" placeholder="Optional" value="' + h(m.invoiceNo || '') + '"></div>' +
+        '<div class="frow"><div class="k">Status</div><div class="seg" style="width:180px">' + [['unpaid', 'Unpaid'], ['paid', 'Paid']].map(function (s) {
+          return '<button class="' + ((m.status || 'unpaid') === s[0] ? 'on' : '') + '" data-ma="status" data-v="' + s[0] + '">' + s[1] + '</button>';
+        }).join('') + '</div></div>';
+    }
+    html += '</div>';
+    html += '<div class="fhead">Company</div><div class="fgroup"><div class="fblock"><div class="pills">' + P.WORK.map(function (c) {
+      return '<button class="pill ' + (m.company === c ? 'on' : '') + '" style="--pc:' + coColor(c) + '" data-ma="company" data-v="' + c + '"><span class="dot"></span>' + c + '</button>';
+    }).join('') + '</div></div></div>';
+    if (m.type !== 'invoice') {
+      html += '<div class="fhead">Method</div><div class="fgroup"><div class="fblock"><div class="pills">' + METHOD_LIST.map(function (x) {
+        return '<button class="pill ' + (m.method === x ? 'on' : '') + '" data-ma="method" data-v="' + x + '">' + x + '</button>';
+      }).join('') + '</div></div></div>';
+    }
+    var tagList = Object.keys(allTags).filter(function (t) { return (m.tags || []).indexOf(t) < 0; }).slice(0, 12);
+    html += '<div class="fhead">Tags & note</div><div class="fgroup">' +
+      '<div class="fblock"><div class="pills">' + (m.tags || []).map(function (t) { return '<button class="pill on" data-ma="untag" data-v="' + h(t) + '">#' + h(t) + ' ✕</button>'; }).join('') +
+      tagList.map(function (t) { return '<button class="pill" data-ma="tag" data-v="' + h(t) + '">#' + h(t) + '</button>'; }).join('') +
+      '<input class="tag-in" data-mf="newtag" placeholder="Add tag" enterkeyhint="done"></div></div>' +
+      '<div class="fblock"><textarea class="txt" rows="2" data-mf="note" placeholder="Note (what it was for)">' + h(m.note || '') + '</textarea></div></div>';
+    if (m.id) {
+      html += '<div class="fgroup">' + (m.type === 'invoice' && m.status !== 'paid' ? '<div class="frow"><button class="link" data-ma="markPaid">Mark as paid and record payment</button></div>' : '') +
+        '<div class="frow"><button class="link red" data-ma="delete">Delete entry</button></div></div>';
+    }
+    return html;
+  }
+  function openMoneyForm(m, opts) {
+    opts = opts || {};
+    var editing = !!m.id;
+    sheetDraft = clone(m);
+    if (!sheetDraft.tags) sheetDraft.tags = [];
+    openSheet('<div class="grabber"></div><div class="sh-nav"><button class="nb" data-sh="close">Cancel</button><div class="sh-title">' + (editing ? 'Edit Entry' : 'New Entry') + '</div><button class="nb strong right" data-sh="saveMoney">' + (editing ? 'Save' : 'Add') + '</button></div>' +
+      '<div class="sh-body" id="moneyBody">' + (opts.heard ? '<div class="heard">Heard: <b>“' + h(opts.heard) + '”</b></div>' : '') + moneyFormHtml(sheetDraft) + '</div>', 'money', { id: m.id || null, heard: opts.heard });
+    if (!editing && sheetDraft.amount == null) setTimeout(function () { var a = $('sheet').querySelector('.amount-in'); if (a) a.focus(); }, 350);
+  }
+  function redrawMoneyForm() {
+    var b = $('moneyBody'); if (!b) return;
+    var st = b.scrollTop, heard = sheetCtx.heard;
+    b.innerHTML = (heard ? '<div class="heard">Heard: <b>“' + h(heard) + '”</b></div>' : '') + moneyFormHtml(sheetDraft);
+    b.scrollTop = st;
+  }
+  function moneyAction(el) {
+    var a = el.getAttribute('data-ma'), v = el.getAttribute('data-v'), m = sheetDraft;
+    if (a === 'type') { m.type = v; if (v === 'invoice' && !m.status) m.status = 'unpaid'; }
+    else if (a === 'status') m.status = v;
+    else if (a === 'company') m.company = m.company === v ? null : v;
+    else if (a === 'method') m.method = m.method === v ? '' : v;
+    else if (a === 'tag') m.tags.push(v);
+    else if (a === 'untag') m.tags = m.tags.filter(function (t) { return t !== v; });
+    else if (a === 'delete') { var id = sheetCtx.id; closeSheet(); deleteMoney(id); return; }
+    else if (a === 'markPaid') { var mid = sheetCtx.id; closeSheet(); markInvoicePaid(mid); return; }
+    redrawMoneyForm();
+  }
+  function moneyInput(el) {
+    var f = el.getAttribute('data-mf'), m = sheetDraft;
+    if (f === 'amount') { var v = parseFloat(String(el.value).replace(/[^0-9.]/g, '')); m.amount = isNaN(v) ? null : Math.round(v * 100); }
+    else if (f === 'party') { m.party = el.value; if (!m.company) { var c = companyForParty(el.value); if (c) { m.company = c; } } }
+    else if (f === 'date') { var p = /^(\d{4})-(\d{2})-(\d{2})/.exec(el.value); if (p) m.date = new Date(+p[1], +p[2] - 1, +p[3]).getTime(); }
+    else if (f === 'invoiceNo') m.invoiceNo = el.value.trim();
+    else if (f === 'note') m.note = el.value;
+  }
+  function addTagFromInput(el) {
+    var t = el.value.replace(/^#/, '').trim().toLowerCase();
+    if (t && sheetDraft.tags.indexOf(t) < 0) sheetDraft.tags.push(t);
+    el.value = '';
+    redrawMoneyForm();
+    var ti = $('sheet').querySelector('.tag-in'); if (ti) ti.focus();
+  }
+  function saveMoney() {
+    var m = sheetDraft;
+    if (!m.amount) { toast('Enter an amount'); return; }
+    m.party = String(m.party || '').trim();
+    var rec = {
+      id: m.id || newId(), type: m.type, amount: m.amount, party: m.party, company: m.company || null, date: m.date || sod(new Date()).getTime(),
+      method: m.type === 'invoice' ? '' : (m.method || ''), note: String(m.note || '').trim(), tags: m.tags || [], invoiceNo: m.type === 'invoice' ? (m.invoiceNo || '') : (m.invoiceNo || ''),
+      status: m.type === 'invoice' ? (m.status || 'unpaid') : null, paidEntryId: m.paidEntryId || null, createdAt: m.createdAt || Date.now()
+    };
+    var idx = -1;
+    state.money.forEach(function (x, i) { if (x.id === rec.id) idx = i; });
+    if (idx >= 0) state.money[idx] = rec; else state.money.push(rec);
+    persist(); closeSheet(); renderAll(); call('vibrate', 'success');
+    toast((idx >= 0 ? 'Saved · ' : (rec.type === 'in' ? 'Received ' : rec.type === 'out' ? 'Paid out ' : 'Invoice ')) + usd(rec.amount) + (rec.party ? (rec.type === 'out' ? ' to ' : rec.type === 'invoice' ? ' · ' : ' from ') + rec.party : ''));
+  }
+  function deleteMoney(id) {
+    var idx = -1;
+    state.money.forEach(function (x, i) { if (x.id === id) idx = i; });
+    if (idx < 0) return;
+    var removed = state.money.splice(idx, 1)[0];
+    persist(); renderAll();
+    toast('Entry deleted', 'Undo', function () { state.money.splice(idx, 0, removed); persist(); renderAll(); });
+  }
+  function markInvoicePaid(id) {
+    var inv = state.money.filter(function (x) { return x.id === id; })[0]; if (!inv) return;
+    var pay = { id: newId(), type: 'in', amount: inv.amount, party: inv.party, company: inv.company, date: sod(new Date()).getTime(), method: '', note: (inv.note ? inv.note + ' · ' : '') + (inv.invoiceNo ? 'Invoice #' + inv.invoiceNo : 'Invoice paid'), tags: (inv.tags || []).slice(), invoiceNo: inv.invoiceNo, status: null, createdAt: Date.now(), forInvoice: inv.id };
+    state.money.push(pay); inv.status = 'paid'; inv.paidEntryId = pay.id;
+    persist(); renderAll(); call('vibrate', 'success');
+    toast('Paid · ' + usd(inv.amount) + ' recorded', 'Undo', function () {
+      state.money = state.money.filter(function (x) { return x.id !== pay.id; }); inv.status = 'unpaid'; inv.paidEntryId = null; persist(); renderAll();
+    });
+  }
+  function openClient(name) {
+    var k = partyKey(name), now = new Date();
+    var entries = state.money.filter(function (m) { return (partyKey(m.party) || '(no name)') === k; }).sort(function (a, b) { return b.date - a.date; });
+    var c = clientStats().filter(function (x) { return partyKey(x.name) === k || (k === '(no name)' && x.name === 'No name'); })[0];
+    if (!c) return;
+    openSheet('<div class="grabber"></div><div class="sh-nav"><button class="nb" data-sh="close">Close</button><div class="sh-title">' + h(c.name) + '</div><button class="nb strong right" data-sh="clientAdd">Add</button></div>' +
+      '<div class="sh-body"><div class="client-head"><span class="cc-av big" style="background:' + coColor(c.company) + '">' + h(initials(c.name)) + '</span><div><div class="ch-name">' + h(c.name) + '</div><div class="cc-co">' + h(c.company || 'Client') + ' · ' + plural(c.count, 'entry').replace('entrys', 'entries') + '</div></div></div>' +
+      '<div class="money-hero three"><div class="mh-card"><div class="mh-l">Received</div><div class="mh-n in">' + usd(c.received) + '</div></div>' +
+      '<div class="mh-card"><div class="mh-l">Invoiced</div><div class="mh-n">' + usd(c.invoiced) + '</div></div>' +
+      '<div class="mh-card"><div class="mh-l">Owed</div><div class="mh-n ' + (c.owed ? 'owed' : '') + '">' + usd(c.owed) + '</div></div></div>' +
+      (c.paidOut ? '<div class="ffoot" style="margin:-6px 4px 14px">Paid out to them: ' + usd(c.paidOut) + '</div>' : '') +
+      '<div class="card-list" id="clientList">' + entries.map(moneyRow).join('') + '</div></div>', 'client', { client: c.name, company: c.company });
+  }
+  function processMoney(text, source) {
+    text = String(text || '').trim(); if (!text) return;
+    var m = P.parseMoney(text, new Date(), S());
+    if (!m.company && m.party) m.company = companyForParty(m.party);
+    if (m.party) { var known = knownParties().filter(function (p) { return partyKey(p) === partyKey(m.party); })[0]; if (known) m.party = known; }
+    delete m.original;
+    openMoneyForm(m, { heard: source === 'voice' ? text : '' });
+  }
+  function exportMoneyCsv() {
+    var rows = [['Date', 'Type', 'Amount (USD)', 'Client / Payee', 'Company', 'Method', 'Invoice #', 'Status', 'Tags', 'Note']];
+    state.money.slice().sort(function (a, b) { return a.date - b.date; }).forEach(function (m) {
+      var d = new Date(m.date);
+      rows.push([d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2), { in: 'Received', out: 'Paid out', invoice: 'Invoice' }[m.type],
+        ((m.type === 'out' ? -1 : 1) * m.amount / 100).toFixed(2), m.party, m.company || '', m.method || '', m.invoiceNo || '', m.status || '', (m.tags || []).join(' '), m.note || '']);
+    });
+    var csv = rows.map(function (r) { return r.map(function (x) { x = String(x == null ? '' : x); return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }).join(','); }).join('\n');
+    call('exportFile', 'voice-tasks-payments.csv', 'text/csv', csv);
+  }
+
+  // ---------- 1.3 polish helpers ----------
+  var ACCENTS = {
+    blue: ['#007aff', '#0a84ff'], indigo: ['#5856d6', '#5e5ce6'], purple: ['#af52de', '#bf5af2'], pink: ['#ff2d55', '#ff375f'],
+    red: ['#ff3b30', '#ff453a'], orange: ['#ff9500', '#ff9f0a'], green: ['#34c759', '#30d158'], teal: ['#30b0c7', '#40c8e0'], graphite: ['#48484a', '#98989d']
+  };
+  function hexA(hex, a) {
+    var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex); if (!m) return hex;
+    return 'rgba(' + parseInt(m[1], 16) + ',' + parseInt(m[2], 16) + ',' + parseInt(m[3], 16) + ',' + a + ')';
+  }
+  function updateComposerHint() {
+    var inp = $('input'); if (!inp) return;
+    inp.placeholder = state.list === 'money' ? 'Received $500 from Taaza for December…' : 'New task, or paste a chat';
+    updatePreview(inp.value);
+  }
+  function updatePreview(text) {
+    var el = $('preview'); if (!el) return;
+    text = String(text || '');
+    if (!text.trim()) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    var chips = [];
+    if (state.list === 'money') {
+      var m = P.parseMoney(text, new Date(), S());
+      chips.push('<span class="pv ' + (m.type === 'in' ? 'pv-in' : '') + '">' + svg(m.type === 'in' ? 'arrowIn' : m.type === 'out' ? 'arrowOut' : 'doc') + { in: 'Received', out: 'Paid out', invoice: 'Invoice' }[m.type] + '</span>');
+      if (m.amount) chips.push('<span class="pv strong">' + usd(m.amount) + '</span>');
+      if (m.party) chips.push('<span class="pv">' + svg('person') + h(m.party) + '</span>');
+      chips.push('<span class="pv">' + svg('today') + h(dayName(new Date(m.date), new Date())) + '</span>');
+      (m.tags || []).forEach(function (t) { chips.push('<span class="pv">#' + h(t) + '</span>'); });
+    } else if (P.isChat(text)) {
+      chips.push('<span class="pv">' + svg('chat') + 'WhatsApp chat · I’ll pick out the tasks</span>');
+    } else {
+      var lines = P.splitTasks(text), t = P.parseTask(lines[0] || text, new Date(), S());
+      if (lines.length > 1) chips.push('<span class="pv strong">' + lines.length + ' tasks</span>');
+      if (t.due) chips.push('<span class="pv">' + svg('today') + h(fmtDue(t.due, t.hasTime)) + '</span>');
+      if (t.company) chips.push('<span class="pv co" style="--pc:' + coColor(t.company) + '">' + h(t.company) + (t.department && t.department !== 'Misc' ? ' · ' + h(t.department) : '') + '</span>');
+      if (t.person) chips.push('<span class="pv">' + svg('person') + h(t.person) + '</span>');
+      if (t.priority) chips.push('<span class="pv urgent">' + svg('flag') + 'Urgent</span>');
+      if (t.repeat) chips.push('<span class="pv">' + svg('repeat') + h(P.repeatLabel(t.repeat)) + '</span>');
+    }
+    if (!chips.length) { el.classList.add('hidden'); return; }
+    el.innerHTML = chips.join('');
+    el.classList.remove('hidden');
+  }
+  function learnFromEdit(before, after) {
+    var a = String(before).trim().split(/\s+/), b = String(after).trim().split(/\s+/);
+    var i = 0; while (i < a.length && i < b.length && a[i].toLowerCase() === b[i].toLowerCase()) i++;
+    var j = 0; while (j < a.length - i && j < b.length - i && a[a.length - 1 - j].toLowerCase() === b[b.length - 1 - j].toLowerCase()) j++;
+    var oldP = a.slice(i, a.length - j).join(' ').replace(/[^\w\s'&-]/g, '').trim();
+    var newP = b.slice(i, b.length - j).join(' ').replace(/[^\w\s'&-]/g, '').trim();
+    if (!oldP || !newP || oldP.split(' ').length > 3 || newP.split(' ').length > 3) return;
+    if (oldP.toLowerCase() === newP.toLowerCase() || /\d/.test(oldP + newP) || oldP.length < 3) return;
+    var fixes = S().fixes, hit = fixes.filter(function (f) { return String(f.to).toLowerCase() === newP.toLowerCase(); })[0];
+    var low = oldP.toLowerCase();
+    if (hit) { if (hit.from.map(function (x) { return x.toLowerCase(); }).indexOf(low) >= 0) return; hit.from.push(low); }
+    else { hit = { to: newP, from: [low] }; fixes.push(hit); }
+    persist();
+    setTimeout(function () {
+      toast('Learned: “' + oldP + '” → ' + newP, 'Undo', function () {
+        hit.from = hit.from.filter(function (x) { return x !== low; });
+        if (!hit.from.length) S().fixes = S().fixes.filter(function (f) { return f !== hit; });
+        persist();
+      });
+    }, 2800);
+  }
+  function maybeCelebrate() {
+    var now = new Date();
+    var left = state.tasks.filter(function (t) { if (t.done) return false; var b = bucket(t, now); return b === 'overdue' || b === 'today'; }).length;
+    var doneToday = state.tasks.filter(function (t) { return t.done && t.doneAt && dayDiff(new Date(t.doneAt), now) === 0; }).length;
+    if (left || !doneToday) return;
+    confetti();
+    setTimeout(function () { toast('Today is clear. Nice work!'); }, 450);
+  }
+  function confetti() {
+    var colors = ['#ff9500', '#30b0c7', '#af52de', '#34c759', '#ff2d55', '#007aff', '#ffcc00'];
+    var box = document.createElement('div'); box.className = 'confetti';
+    for (var i = 0; i < 40; i++) {
+      var p = document.createElement('i');
+      p.style.left = (5 + Math.random() * 90) + '%';
+      p.style.background = colors[i % colors.length];
+      p.style.animationDelay = (Math.random() * 0.25) + 's';
+      p.style.animationDuration = (1.1 + Math.random() * 0.8) + 's';
+      p.style.setProperty('--dx', (Math.random() * 160 - 80) + 'px');
+      p.style.setProperty('--rot', (Math.random() * 720 - 360) + 'deg');
+      if (i % 3 === 0) p.style.borderRadius = '50%';
+      box.appendChild(p);
+    }
+    document.body.appendChild(box);
+    setTimeout(function () { box.remove(); }, 2400);
+  }
+  function loadCalendars() {
+    var el = $('calPick'); if (!el) return;
+    var list = [];
+    try { list = JSON.parse(call('listCalendars') || '[]'); } catch (e) {}
+    if (!list.length) { el.innerHTML = '<div style="font-size:15px;color:var(--label-2)">No calendars found. Make sure your Google account syncs Calendar on this tablet.</div>'; return; }
+    var s = S();
+    if (!s.calId || !list.some(function (c) { return c.id === s.calId; })) {
+      var pick = list.filter(function (c) { return c.primary && /google/.test(c.type); })[0] || list.filter(function (c) { return /google/.test(c.type); })[0] || list[0];
+      s.calId = pick.id; s.calName = pick.name; persist();
+    }
+    el.innerHTML = '<div style="font-size:15px;color:var(--label-2);margin-bottom:8px">Calendar</div><div class="pills">' + list.map(function (c) {
+      return '<button class="pill ' + (c.id === s.calId ? 'on' : '') + '" data-s="calPick" data-v="' + c.id + '" data-name="' + h(c.name) + '">' + h(c.name) + (c.account && c.account !== c.name ? ' <span style="opacity:.6">· ' + h(c.account) + '</span>' : '') + '</button>';
+    }).join('') + '</div>';
+  }
+  function runAction(a) {
+    if (a === 'paste') {
+      setTimeout(function () {
+        var c = call('getClipboard') || '';
+        if (!c.trim()) { toast('Copy a message first, then use Paste a chat'); return; }
+        process(c, P.isChat(c) ? 'whatsapp' : 'paste');
+      }, 700);
+    } else if (a === 'money') {
+      selectList('money');
+      openMoneyForm({ type: 'in', amount: null, party: '', company: null, date: sod(new Date()).getTime(), method: '', note: '', tags: [], invoiceNo: '', status: 'unpaid' });
+    } else if (a === 'today') selectList('today');
+  }
+  function openOnboarding() {
+    if (sheetCtx) return;
+    var rows = [
+      ['var(--tint)', 'today', 'Just say it', 'Tap the mic and talk naturally. Pause as long as you need, then tap Done.'],
+      ['var(--purple)', 'sparkle', 'It sorts itself', 'Dates, companies, departments, people and urgency are picked up for you.'],
+      ['var(--orange)', 'bell', 'Never forget', 'Reminders, a morning briefing and a Today widget keep you on track.'],
+      ['var(--money)', 'money', 'Payments too', 'Log invoices and money received, and see what each client owes.']
+    ];
+    openSheet('<div class="grabber"></div><div class="sh-body onboard"><div class="ob-icon">' + svg('check') + '</div><h2>Welcome to Voice Tasks</h2>' +
+      '<div class="ob-rows">' + rows.map(function (r) {
+        return '<div class="ob-row"><span class="ob-ico" style="background:' + r[0] + '">' + svg(r[1]) + '</span><div><b>' + r[2] + '</b><span>' + r[3] + '</span></div></div>';
+      }).join('') + '</div>' +
+      '<button class="btn fill block" data-ob="start">Get started</button><button class="btn block" style="margin-top:10px;background:transparent" data-ob="gemini">Add a Gemini key for smarter voice</button></div>', 'onboard');
+  }
+  function onboardAction(a) {
+    S().welcomed = true; persist();
+    closeSheet();
+    if (a === 'gemini') setTimeout(openSettings, 300);
+  }
+  function bindPolish() {
+    function net() { var off = navigator.onLine === false; $('offline').classList.toggle('hidden', !off); }
+    window.addEventListener('online', net); window.addEventListener('offline', net); net();
+    // swipe a sheet down to close it (phones)
+    var sheet = $('sheet'), drag = null;
+    sheet.addEventListener('pointerdown', function (e) {
+      if (window.innerWidth >= 760 || !sheetCtx) return;
+      if (!e.target.closest('.grabber, .sh-nav') || e.target.closest('button, input')) return;
+      drag = { y: e.clientY, dy: 0, id: e.pointerId };
+      sheet.style.transition = 'none';
+      try { sheet.setPointerCapture(e.pointerId); } catch (er) {}
+    });
+    sheet.addEventListener('pointermove', function (e) {
+      if (!drag) return;
+      drag.dy = Math.max(0, e.clientY - drag.y);
+      sheet.style.transform = 'translateY(' + drag.dy + 'px)';
+    });
+    function end() {
+      if (!drag) return;
+      var d = drag; drag = null;
+      sheet.style.transition = 'transform 0.3s cubic-bezier(0.32,0.72,0,1)';
+      if (d.dy > 110) { sheet.style.transform = 'translateY(100%)'; setTimeout(function () { sheet.style.transform = ''; sheet.style.transition = ''; closeSheet(); }, 230); }
+      else { sheet.style.transform = ''; setTimeout(function () { sheet.style.transition = ''; }, 300); }
+    }
+    sheet.addEventListener('pointerup', end);
+    sheet.addEventListener('pointercancel', end);
+  }
+
   function emptyHtml() {
     var m;
     if (state.q) m = ['inbox', 'No results', 'Nothing matches “' + h(state.q) + '”.'];
@@ -581,7 +1007,10 @@
       '<div class="frow"><div class="k"><span class="ico" style="background:var(--orange)">' + svg('bell') + '</span>Remind me</div>' +
       '<button class="switch ' + (t.due && t.remind !== false ? 'on' : '') + '" data-a="remind" aria-label="Remind"></button></div>' +
       '<div class="frow"><div class="k"><span class="ico" style="background:var(--gray)">' + svg('repeat') + '</span>Repeat</div>' +
-      '<select class="inl" data-f="repeat">' + REPEATS.map(function (r) { return '<option value="' + r[0] + '"' + (repeatKey(t.repeat) === r[0] ? ' selected' : '') + '>' + r[1] + '</option>'; }).join('') + '</select></div>';
+      '<select class="inl" data-f="repeat">' + REPEATS.map(function (r) { return '<option value="' + r[0] + '"' + (repeatKey(t.repeat) === r[0] ? ' selected' : '') + '>' + r[1] + '</option>'; }).join('') + '</select></div>' +
+      (t.due ? '<div class="frow"><div class="k"><span class="ico" style="background:var(--indigo)">' + svg('clock') + '</span>Early reminder</div><select class="inl" data-f="early">' +
+        EARLY.map(function (e) { var cur = t.early == null ? -1 : t.early; return '<option value="' + e[0] + '"' + (cur === e[0] ? ' selected' : '') + '>' + e[1] + '</option>'; }).join('') + '</select></div>' : '') +
+      (t.due && S().calSync ? '<div class="frow"><div class="k"><span class="ico" style="background:var(--blue)">' + svg('calendar') + '</span>Show in Google Calendar</div><button class="switch ' + (t.cal !== false ? 'on' : '') + '" data-a="cal" aria-label="Calendar"></button></div>' : '');
     if (t.repeat && t.repeat.freq === 'weekly' && t.repeat.interval === 1) {
       h1 += '<div class="fblock"><div class="pills">' + DAYS.map(function (d, i) {
         return '<button class="pill ' + ((t.repeat.days || []).indexOf(i) >= 0 ? 'on' : '') + '" data-a="rday" data-v="' + i + '">' + d + '</button>';
@@ -654,6 +1083,7 @@
       return true;
     }
     if (a === 'priority') { it.priority = it.priority ? 0 : 1; return true; }
+    if (a === 'cal') { it.cal = it.cal === false; return true; }
     if (a === 'focus') { if (!it.focus && kind === 'edit' && focusCount() >= 3) { toast('You already have 3. Unstar one first.'); return false; } it.focus = !it.focus; return true; }
     if (a === 'company') {
       it.company = it.company === v ? null : v;
@@ -677,6 +1107,9 @@
       var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(el.value);
       if (m) { it.due = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime(); it.hasTime = true; if (it.remind == null) it.remind = true; }
       else if (!el.value) it.due = null;
+      return 'redraw';
+    } else if (f === 'early') {
+      var ev = +el.value; if (ev < 0) delete it.early; else it.early = ev;
       return 'redraw';
     } else if (f === 'repeat') {
       var v = el.value;
@@ -718,6 +1151,7 @@
     if (t.done) t.focus = false;
     persist(); renderAll();
     call('vibrate', t.done ? 'success' : 'light');
+    if (t.done) maybeCelebrate();
     if (!silent) toast(t.done ? 'Completed' : 'Marked as not done', 'Undo', function () { t.done = was.done; t.doneAt = was.doneAt; t.focus = was.focus; persist(); renderAll(); });
   }
   function deleteTask(id) {
@@ -804,9 +1238,9 @@
     setTimeout(function () { if (!sheetCtx) { s.className = 'sheet hidden'; s.innerHTML = ''; } }, 260);
     if (wasEdit) { persist(); renderAll(); }
   }
-  function showThinking(text) {
+  function showThinking(text, heard) {
     openSheet('<div class="grabber"></div><div class="sh-nav"><button class="nb" data-sh="close">Cancel</button><div class="sh-title">' + h(text) + '</div></div>' +
-      '<div class="sh-body"><div class="spinner"></div><div class="center">Gemini is reading it…</div></div>', 'loading');
+      '<div class="sh-body">' + (heard ? '<div class="heard-big">“' + h(heard) + '”</div>' : '') + '<div class="spinner"></div><div class="center">' + (heard ? 'Fixing words and sorting…' : 'Gemini is reading it…') + '</div></div>', 'loading');
   }
 
   // ----- review new tasks -----
@@ -835,6 +1269,7 @@
       it.subtasks = (it.subtasks || []).map(function (s) { return typeof s === 'string' ? { id: newId(), text: s, done: false } : s; });
       if (it.remind == null) it.remind = true;
       if (it.selected == null) it.selected = true;
+      if (source === 'voice' && it.heardTitle == null) it.heardTitle = it.title;
       return it;
     });
     if (!items.length) { openNoTasks(heard, source); return; }
@@ -886,11 +1321,14 @@
         id: newId(), title: String(it.title).trim(), notes: it.notes || '', company: it.company || null,
         department: it.company && it.company !== 'Personal' ? (it.department || 'Misc') : null,
         due: it.due || null, hasTime: !!it.hasTime, remind: it.due ? it.remind !== false : false,
-        priority: it.priority ? 1 : 0, focus: f, repeat: it.repeat || null, person: it.person || null,
+        priority: it.priority ? 1 : 0, focus: f, repeat: it.repeat || null, person: it.person || null, early: it.early, cal: it.cal,
         subtasks: (it.subtasks || []).filter(function (s) { return s.text && s.text.trim(); }),
         done: false, doneAt: null, createdAt: now + k, source: source || 'text'
       });
     });
+    if (source === 'voice' && S().learned !== false) items.forEach(function (it) { if (it.heardTitle && it.heardTitle !== it.title) learnFromEdit(it.heardTitle, it.title); });
+    state.flash = {}; state.tasks.slice(-items.length).forEach(function (t) { state.flash[t.id] = 1; });
+    setTimeout(function () { state.flash = {}; }, 1600);
     persist(); closeSheet(); renderAll();
     call('vibrate', 'success');
     var first = items[0];
@@ -978,13 +1416,18 @@
     var timer = setTimeout(function () { if (pending[id]) { delete pending[id]; cb(false, 'No connection: timed out'); } }, kind === 'audio' ? 90000 : 30000);
     pending[id] = function (ok, text) {
       clearTimeout(timer);
+      if (!ok && !S().noThinkingCfg && /HTTP 400/.test(text) && /thinking/i.test(text)) {
+        S().noThinkingCfg = true; persist();
+        if (kind === 'text' && payload.generationConfig) payload.generationConfig = P.genConfig(S());
+        geminiCall(kind, payload, cb, retried); return;
+      }
       if (!ok && !retried && /HTTP 404|not found for API|is not supported/i.test(text)) {
-        fixModel(function (m) { if (m) geminiCall(kind, payload, cb, true); else cb(false, text); });
+        fixModel(function (m) { if (m) { if (kind === 'text' && payload.generationConfig) payload.generationConfig = P.genConfig(S()); geminiCall(kind, payload, cb, true); } else cb(false, text); });
         return;
       }
       cb(ok, text);
     };
-    if (kind === 'audio') call('geminiAudio', id, S().apiKey, S().model || 'gemini-flash-latest', payload);
+    if (kind === 'audio') call('geminiAudio', id, S().apiKey, S().model || 'gemini-flash-latest', payload, JSON.stringify(P.genConfig(S())));
     else call('gemini', id, S().apiKey, S().model || 'gemini-flash-latest', JSON.stringify(payload));
   }
   function fixModel(done) {
@@ -1013,13 +1456,24 @@
     if (!text) return;
     var now = new Date(), fixed = P.applyFixes(text, S().fixes), local = P.parseInput(fixed, now, S());
     if (!aiReady() || navigator.onLine === false) { openReview(local.tasks, source, local.mode, false, fixed); return; }
-    showThinking(local.mode === 'chat' ? 'Reading the chat' : 'Understanding');
-    geminiCall('text', P.geminiBody(fixed, local.mode === 'chat' ? 'chat' : 'text', now, S(), openCtx()), function (ok, raw) {
-      if (!sheetCtx || sheetCtx.type !== 'loading') return;
-      if (ok) { try { if (handleAi(P.parseGemini(raw, now, S()), source, fixed, local.mode)) return; } catch (e) { console.log(e); } }
-      openReview(local.tasks, source, local.mode, false, fixed);
-      if (!ok) toast(friendlyErr(raw) + ' Sorted offline.');
-    });
+    showThinking(local.mode === 'chat' ? 'Reading the chat' : (source === 'voice' ? 'Tidying up' : 'Understanding'), source === 'voice' ? fixed : '');
+    var mode = local.mode === 'chat' ? 'chat' : 'text';
+    var withTasks = mode !== 'chat' && P.looksLikeCommand(fixed);
+    function go(ctx, second) {
+      geminiCall('text', P.geminiBody(fixed, mode, now, S(), ctx), function (ok, raw) {
+        if (!sheetCtx || sheetCtx.type !== 'loading') return;
+        if (ok) {
+          try {
+            var r = P.parseGemini(raw, now, S());
+            if (!second && !r.tasks.length && /NEED_TASKS/.test(r.answer)) { go(openCtx(), true); return; }
+            if (handleAi(r, source, fixed, local.mode)) return;
+          } catch (e) { console.log(e); }
+        }
+        openReview(local.tasks, source, local.mode, false, fixed);
+        if (!ok) toast(friendlyErr(raw) + ' Sorted offline.');
+      });
+    }
+    go(withTasks ? openCtx() : [], withTasks);
   }
 
   // ---------- voice ----------
@@ -1027,13 +1481,15 @@
     if (voice.active) return;
     if (sheetCtx) closeSheet();
     closeDrawer();
-    var useAi = aiReady() && S().voiceEngine !== 'offline' && navigator.onLine !== false;
-    voice.mode = useAi ? 'record' : 'listen';
+    var online = navigator.onLine !== false;
+    var useAi = aiReady() && S().voiceEngine !== 'offline' && online && state.list !== 'money';
+    voice.mode = (useAi && (S().voiceEngine === 'record' || voice.forceRecord)) ? 'record' : 'listen';
+    voice.forMoney = state.list === 'money';
     App._mode = voice.mode;
     voice.active = true;
     var v = $('voice');
     v.classList.remove('hidden', 'thinking');
-    $('vMode').textContent = useAi ? '✦ Listening with Gemini' : 'Listening';
+    $('vMode').textContent = voice.mode === 'record' ? '✦ Gemini is listening' : (useAi ? 'Listening · Gemini will tidy it up' : (voice.forMoney ? 'Listening for a payment' : 'Listening'));
     $('vLive').className = 'v-live hint';
     $('vLive').textContent = 'Take your time. Tap Done when you’re finished.';
     $('vDone').disabled = false;
@@ -1087,18 +1543,23 @@
     var html = '<div class="grabber"></div><div class="sh-nav"><div class="sh-title">Settings</div><button class="nb strong right" data-sh="close">Done</button></div><div class="sh-body" id="setBody">';
 
     html += '<div class="fhead">Appearance</div><div class="fgroup"><div class="fblock"><div class="seg">' +
-      [['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(function (o) { return '<button class="' + (s.appearance === o[0] ? 'on' : '') + '" data-s="appearance" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div></div></div>';
+      [['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(function (o) { return '<button class="' + (s.appearance === o[0] ? 'on' : '') + '" data-s="appearance" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div></div>' +
+      '<div class="fblock"><div style="font-size:15px;color:var(--label-2);margin-bottom:10px">Accent color</div><div class="accents">' + Object.keys(ACCENTS).map(function (k) {
+        return '<button class="accent-dot ' + (s.accent === k ? 'on' : '') + '" style="--ac:' + ACCENTS[k][0] + '" data-s="accent" data-v="' + k + '" aria-label="' + k + '"></button>';
+      }).join('') + '</div></div>' +
+      '<div class="frow"><div class="k"><div>Compact list<small>Fits more tasks on screen</small></div></div>' + sw(s.density === 'compact', 'compact') + '</div></div>';
 
     html += '<div class="fhead">Voice & Gemini</div><div class="fgroup">' +
       '<div class="frow"><div class="k"><span class="ico" style="background:var(--indigo)">' + svg('sparkle') + '</span><div>Use Gemini<small>' + (s.apiKey ? 'Key saved' : 'Add a free API key below') + '</small></div></div>' + sw(s.ai, 'ai') + '</div>' +
       '<div class="fblock"><input class="txt" type="password" data-set="apiKey" placeholder="Paste your Gemini API key" value="' + h(s.apiKey) + '" autocomplete="off"></div>' +
       '<div class="frow"><div class="k">Model</div><input class="inl" data-set="model" value="' + h(s.model) + '"></div>' +
-      '<div class="frow"><div class="k">Voice</div><div class="seg" style="width:230px">' +
-      [['auto', 'Gemini first'], ['offline', 'Phone only']].map(function (o) { return '<button class="' + (s.voiceEngine === o[0] ? 'on' : '') + '" data-s="voiceEngine" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div></div>' +
+      '<div class="fblock"><div style="font-size:15px;color:var(--label-2);margin-bottom:8px">How voice works</div><div class="seg">' +
+      [['live', 'Live words (fast)'], ['record', 'Gemini listens'], ['offline', 'Phone only']].map(function (o) { return '<button class="' + (s.voiceEngine === o[0] ? 'on' : '') + '" data-s="voiceEngine" data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div></div>' +
+      '<div class="frow"><div class="k"><div>Learn from my corrections<small>Fixing a misheard word teaches the app</small></div></div>' + sw(s.learned !== false, 'learned') + '</div>' +
       '<div class="frow"><div class="k">Phone voice language</div><select class="inl" data-set="voiceLang">' +
       [['', 'Phone default'], ['en-IN', 'English (India)'], ['en-US', 'English (US)'], ['ne-NP', 'Nepali']].map(function (o) { return '<option value="' + o[0] + '"' + (s.voiceLang === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
       '<div class="frow"><button class="link" data-s="testAi">Test Gemini</button><span class="v" id="aiResult" style="font-size:14px"></span></div></div>' +
-      '<div class="ffoot">With Gemini, the app records you and Gemini writes it down using your work words, so you can pause as long as you like. Offline, it uses the phone’s own speech recognition. On Google’s free tier, what you send may be used to improve Google’s products.</div>';
+      '<div class="ffoot">Live words: you see the text as you speak, and Gemini quickly fixes words like ScreenQ and sorts it (fastest). Gemini listens: Gemini hears the recording itself (best for mixed Nepali-English, a little slower). Phone only: nothing is sent to Google. On Google’s free tier, what you send may be used to improve Google’s products.</div>';
 
     html += '<div class="fhead">Word fixes</div><div class="fgroup">' + s.fixes.map(function (f, i) {
       return '<div class="fblock"><div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input class="txt" style="flex:1;font-weight:600" data-fix="to" data-i="' + i + '" value="' + h(f.to) + '" placeholder="Correct word">' +
@@ -1118,9 +1579,14 @@
       '<div class="frow"><div class="k">Notifications</div>' + (canN ? '<span class="v" style="color:var(--green)">On</span>' : '<button class="btn sm" data-s="allowNotify">Turn on</button>') + '</div>' +
       '<div class="frow"><div class="k">Exact-time alarms</div>' + (exact ? '<span class="v" style="color:var(--green)">On</span>' : '<button class="btn sm" data-s="exact">Turn on</button>') + '</div>' +
       '<div class="frow"><div class="k">Default time</div><input class="inl" type="time" data-set="defaultTime" value="' + h(s.defaultTime) + '"></div>' +
+      '<div class="frow"><div class="k">Early reminder</div><select class="inl" data-set="defaultEarly">' + EARLY.slice(1).map(function (e) { return '<option value="' + e[0] + '"' + (+s.defaultEarly === e[0] ? ' selected' : '') + '>' + e[1] + '</option>'; }).join('') + '</select></div>' +
       '<div class="frow"><button class="link" data-s="test">Send a test reminder</button></div>' +
       '<div class="frow"><button class="link" data-s="appSettings">Open App info</button></div></div>' +
       '<div class="ffoot">On Xiaomi and Redmi, open App info, turn on Autostart and set Battery saver to No restrictions so reminders always arrive.</div>';
+
+    html += '<div class="fhead">Google Calendar</div><div class="fgroup">' +
+      '<div class="frow"><div class="k"><span class="ico" style="background:var(--blue)">' + svg('calendar') + '</span><div>Add dated tasks to my calendar<small>' + (s.calSync && s.calName ? 'Syncing to ' + h(s.calName) : 'Shows tasks in Google Calendar on all your devices') + '</small></div></div>' + sw(s.calSync, 'calSync') + '</div>' +
+      (s.calSync ? '<div class="fblock" id="calPick"><div class="center" style="padding:6px 0;text-align:left">Loading calendars…</div></div>' : '') + '</div>';
 
     html += '<div class="fhead">Morning briefing</div><div class="fgroup">' +
       '<div class="frow"><div class="k"><span class="ico" style="background:var(--orange)">' + svg('today') + '</span><div>Daily summary<small>Today’s tasks and anything overdue, in one notification</small></div></div>' + sw(s.briefing, 'briefing') + '</div>' +
@@ -1152,11 +1618,12 @@
     html += '<div class="center" style="font-size:13px">Voice Tasks ' + h(call('version') || '') + '</div></div>';
     return html;
   }
-  function openSettings() { closeDrawer(); openSheet(settingsHtml(), 'settings', { wide: true }); }
+  function openSettings() { closeDrawer(); openSheet(settingsHtml(), 'settings', { wide: true }); if (S().calSync) loadCalendars(); }
   function redrawSettings() {
     var b = $('setBody'), st = b ? b.scrollTop : 0, open = [];
     if (b) b.querySelectorAll('details.kw').forEach(function (d, i) { if (d.open) open.push(i); });
     $('sheet').innerHTML = settingsHtml();
+    if (S().calSync) loadCalendars();
     b = $('setBody'); if (b) { b.scrollTop = st; b.querySelectorAll('details.kw').forEach(function (d, i) { if (open.indexOf(i) >= 0) d.open = true; }); }
   }
   function settingsClick(el) {
@@ -1164,9 +1631,16 @@
     if (a === 'sw') {
       var k = el.getAttribute('data-key');
       if (k === 'ai' && !s.ai && !s.apiKey) { toast('Paste your API key first'); return; }
+      if (k === 'compact') { s.density = s.density === 'compact' ? 'comfortable' : 'compact'; el.classList.toggle('on', s.density === 'compact'); applyTheme(); persist(); return; }
+      if (k === 'calSync') {
+        if (!s.calSync) { if (call('calendarPermission') === false) { call('requestCalendarPermission'); return; } s.calSync = true; persist(); redrawSettings(); loadCalendars(); return; }
+        s.calSync = false; persist(); redrawSettings(); toast('Removed Voice Tasks events from your calendar'); return;
+      }
       s[k] = !s[k]; el.classList.toggle('on', s[k]); persist(); return;
     }
     if (a === 'appearance') { s.appearance = v; applyTheme(); }
+    else if (a === 'accent') { s.accent = v; applyTheme(); }
+    else if (a === 'calPick') { s.calId = +v; s.calName = el.getAttribute('data-name') || ''; persist(); redrawSettings(); loadCalendars(); toast('Syncing to ' + s.calName); return; }
     else if (a === 'voiceEngine') s.voiceEngine = v;
     else if (a === 'defco') s.defaultWorkCompany = v;
     else if (a === 'weekend') { var w = s.weekend.indexOf(+v); if (w >= 0) s.weekend.splice(w, 1); else s.weekend.push(+v); }
@@ -1196,7 +1670,7 @@
   function settingsInput(el) {
     var s = S(), key = el.getAttribute('data-set'), i = +el.getAttribute('data-i');
     if (key) {
-      s[key] = el.value.trim();
+      s[key] = key === 'defaultEarly' ? +el.value : el.value.trim();
       if (key === 'apiKey') { if (!s.apiKey) s.ai = false; else if (!el.dataset.touched) { s.ai = true; el.dataset.touched = '1'; } }
     } else if (el.hasAttribute('data-kw')) {
       s.keywords[el.getAttribute('data-kw')][el.getAttribute('data-name')] = el.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
@@ -1227,6 +1701,10 @@
   function applyTheme() {
     var a = S().appearance, dark = a === 'dark' || (a === 'auto' && !!call('systemDark'));
     document.documentElement.classList.toggle('dark', dark);
+    var ac = ACCENTS[S().accent] || ACCENTS.blue, col = dark ? ac[1] : ac[0];
+    document.documentElement.style.setProperty('--tint', col);
+    document.documentElement.style.setProperty('--tint-soft', hexA(col, dark ? 0.22 : 0.12));
+    document.body.classList.toggle('compact', S().density === 'compact');
     call('setBars', dark);
   }
 
@@ -1331,6 +1809,12 @@
     });
     $('list').addEventListener('click', function (e) {
       if (Date.now() - ignoreClick < 350) return;
+      var mt = e.target.closest('[data-mtab]'); if (mt) { state.moneyTab = mt.getAttribute('data-mtab'); renderMain(); return; }
+      var mf = e.target.closest('[data-mfilter]'); if (mf) { state.moneyFilter = mf.getAttribute('data-mfilter'); renderMain(); return; }
+      if (e.target.closest('[data-mnew]')) { openMoneyForm({ type: 'in', amount: null, party: '', company: null, date: sod(new Date()).getTime(), method: '', note: '', tags: [], invoiceNo: '', status: 'unpaid' }); return; }
+      if (e.target.closest('[data-mexport]')) { exportMoneyCsv(); return; }
+      var cl = e.target.closest('[data-client]'); if (cl) { openClient(cl.getAttribute('data-client')); return; }
+      var mr = e.target.closest('[data-mid]'); if (mr) { var me = state.money.filter(function (x) { return x.id === mr.getAttribute('data-mid'); })[0]; if (me) openMoneyForm(me); return; }
       var c = e.target.closest('[data-cal]');
       if (c) {
         var a = c.getAttribute('data-cal'), w = new Date(state.week || weekStart(new Date()).getTime());
@@ -1350,11 +1834,11 @@
     $('search').addEventListener('input', function (e) { state.q = e.target.value; renderMain(); });
 
     var input = $('input');
-    function autosize() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 150) + 'px'; $('btnMic').classList.toggle('send', !!input.value.trim()); }
+    function autosize() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 150) + 'px'; $('btnMic').classList.toggle('send', !!input.value.trim()); updatePreview(input.value); }
     input.addEventListener('input', autosize);
     $('btnMic').addEventListener('click', function () {
       var v = input.value.trim();
-      if (v) { input.value = ''; autosize(); input.blur(); process(v, P.isChat(v) ? 'whatsapp' : 'text'); }
+      if (v) { input.value = ''; autosize(); input.blur(); if (state.list === 'money') processMoney(v, 'text'); else process(v, P.isChat(v) ? 'whatsapp' : 'text'); }
       else startVoice();
     });
     $('btnPaste').addEventListener('click', function () {
@@ -1368,7 +1852,7 @@
 
     $('scrim').addEventListener('click', function () {
       if (!sheetCtx) return;
-      if (sheetCtx.type === 'review' || sheetCtx.type === 'loading' || sheetCtx.type === 'edits') { stopCountdown(); return; }
+      if (sheetCtx.type === 'review' || sheetCtx.type === 'loading' || sheetCtx.type === 'edits' || sheetCtx.type === 'money') { stopCountdown(); return; }
       closeSheet();
     });
 
@@ -1392,6 +1876,9 @@
       var type = sheetCtx.type;
       if (type === 'settings') { var s = e.target.closest('[data-s]'); if (s && s.tagName !== 'INPUT' && s.tagName !== 'TEXTAREA') { e.preventDefault(); settingsClick(s); } return; }
       if (type === 'answer') { onRowClick(e, true); return; }
+      if (type === 'money') { var ma = e.target.closest('[data-ma]'); if (ma) moneyAction(ma); return; }
+      if (type === 'client') { var cr = e.target.closest('[data-mid]'); if (cr) { var ce = state.money.filter(function (x) { return x.id === cr.getAttribute('data-mid'); })[0]; closeSheet(); if (ce) setTimeout(function () { openMoneyForm(ce); }, 280); } return; }
+      if (type === 'onboard') { var ob = e.target.closest('[data-ob]'); if (ob) onboardAction(ob.getAttribute('data-ob')); return; }
       if (type === 'edits') {
         var ei = e.target.closest('[data-r="einc"]');
         if (ei) { var x = sheetCtx.items[+ei.getAttribute('data-i')]; x.on = !x.on; ei.classList.toggle('on', x.on); }
@@ -1415,28 +1902,31 @@
     sheet.addEventListener('input', function (e) {
       if (!sheetCtx) return;
       if (sheetCtx.type === 'settings') { settingsInput(e.target); return; }
+      if (sheetCtx.type === 'money') { if (e.target.getAttribute('data-mf') !== 'newtag') moneyInput(e.target); return; }
       if (sheetCtx.type === 'edit') { handleEditInput(findTask(sheetCtx.id), e); return; }
       if (sheetCtx.type === 'review') {
         var card = e.target.closest('.rcard'); if (!card) return;
         var it = sheetCtx.items[+card.getAttribute('data-i')];
         if (e.target.classList.contains('grow')) autoGrow(card);
         var f = e.target.getAttribute('data-f');
-        if (f && f !== 'due' && f !== 'repeat' && f !== 'newstep') formInput(it, e.target);
+        if (f && f !== 'due' && f !== 'repeat' && f !== 'newstep' && f !== 'early') formInput(it, e.target);
       }
     });
     sheet.addEventListener('change', function (e) {
       if (!sheetCtx) return;
       if (sheetCtx.type === 'settings') { settingsInput(e.target); return; }
+      if (sheetCtx.type === 'money') { if (e.target.getAttribute('data-mf') === 'newtag') addTagFromInput(e.target); else moneyInput(e.target); return; }
       if (sheetCtx.type === 'edit') { handleEditChange(findTask(sheetCtx.id), e); return; }
       if (sheetCtx.type === 'review') {
         var card = e.target.closest('.rcard'); if (!card) return;
         var i = +card.getAttribute('data-i'), it = sheetCtx.items[i], f = e.target.getAttribute('data-f');
-        if (f === 'due' || f === 'repeat' || f === 'person') { formInput(it, e.target); redrawReviewCard(i); }
+        if (f === 'due' || f === 'repeat' || f === 'person' || f === 'early') { formInput(it, e.target); redrawReviewCard(i); }
         else if (f === 'newstep') { if (addStep(it, e.target)) redrawReviewCard(i); }
       }
     });
     sheet.addEventListener('keydown', function (e) {
       if (!sheetCtx) return;
+      if (sheetCtx.type === 'money' && e.key === 'Enter' && e.target.getAttribute('data-mf') === 'newtag') { e.preventDefault(); addTagFromInput(e.target); return; }
       if (sheetCtx.type === 'edit') { handleStepKey(findTask(sheetCtx.id), e); return; }
       if (sheetCtx.type === 'review' && e.key === 'Enter' && e.target.getAttribute('data-f') === 'newstep') {
         e.preventDefault();
@@ -1463,12 +1953,12 @@
     if (!t) return;
     var f = e.target.getAttribute('data-f');
     if (e.target.classList.contains('grow')) autoGrow(e.target.parentNode);
-    if (f && f !== 'due' && f !== 'repeat' && f !== 'newstep') { formInput(t, e.target); editedTask(false); }
+    if (f && f !== 'due' && f !== 'repeat' && f !== 'newstep' && f !== 'early') { formInput(t, e.target); editedTask(false); }
   }
   function handleEditChange(t, e) {
     if (!t) return;
     var f = e.target.getAttribute('data-f');
-    if (f === 'due' || f === 'repeat') { formInput(t, e.target); editedTask(true); }
+    if (f === 'due' || f === 'repeat' || f === 'early') { formInput(t, e.target); editedTask(true); }
     else if (f === 'newstep') { if (addStep(t, e.target)) editedTask(true); }
     else if (f === 'person') editedTask(true);
   }
@@ -1488,6 +1978,8 @@
     if (a === 'close') { closeSheet(); return; }
     if (a === 'saveReview') { stopCountdown(); saveReview(); return; }
     if (a === 'applyEdits') { applyEdits(); return; }
+    if (a === 'saveMoney') { saveMoney(); return; }
+    if (a === 'clientAdd') { var cn = sheetCtx.client, cc = sheetCtx.company; closeSheet(); setTimeout(function () { openMoneyForm({ type: 'in', amount: null, party: cn === 'No name' ? '' : cn, company: cc, date: sod(new Date()).getTime(), method: '', note: '', tags: [], invoiceNo: '', status: 'unpaid' }); }, 280); return; }
     if (a === 'retryAudio') {
       $('sheet').querySelector('.sh-body').innerHTML = '<div class="spinner"></div><div class="center">Trying again…</div>';
       sendAudio(); return;
@@ -1511,12 +2003,21 @@
       var el = $('vLive');
       if (text) { el.className = 'v-live'; el.textContent = P.applyFixes(text, S().fixes); }
     },
-    onVoiceResult: function (text) { hideVoice(); if (text && text.trim()) process(text, 'voice'); else toast('I didn’t catch that. Try again?'); },
+    onVoiceResult: function (text) {
+      hideVoice();
+      if (!(text && text.trim())) { toast('I didn’t catch that. Try again?'); return; }
+      if (voice.forMoney) processMoney(text, 'voice'); else process(text, 'voice');
+    },
     onAudioReady: function (ok, err) {
       if (!ok) { hideVoice(); toast(err || 'Recording failed'); return; }
       sendAudio();
     },
-    onVoiceError: function (msg) { hideVoice(); toast(msg || 'Voice input isn’t available'); },
+    onVoiceError: function (msg) {
+      var wasListen = voice.mode === 'listen';
+      hideVoice();
+      if (wasListen && aiReady() && /isn.t available|stopped working/i.test(msg || '') && !voice.forMoney) { voice.forceRecord = true; toast('Switching to Gemini listening'); setTimeout(startVoice, 400); return; }
+      toast(msg || 'Voice input isn’t available');
+    },
     onGemini: function (id, ok, text) { var cb = pending[id]; delete pending[id]; if (cb) cb(!!ok, text); },
     onModels: function (id, ok, text) { var cb = pending[id]; delete pending[id]; if (cb) cb(!!ok, text); },
     onShared: function (text) { if (sheetCtx) closeSheet(); process(text, P.isChat(text) ? 'whatsapp' : 'share'); },
@@ -1538,6 +2039,11 @@
       } catch (e) { toast('That file isn’t a Voice Tasks backup'); }
     },
     onSystemTheme: function () { applyTheme(); },
+    onCalendarPermission: function (ok) {
+      if (!ok) { toast('Calendar access is needed to sync'); return; }
+      S().calSync = true; persist(); if (sheetCtx && sheetCtx.type === 'settings') { redrawSettings(); }
+    },
+    action: function (a) { runAction(a); },
     reload: function () { reloadTasks(); renderAll(); },
     back: function () {
       if (voice.active) { cancelVoice(); return true; }
@@ -1564,4 +2070,7 @@
   try { r0 = JSON.parse(call('ready') || '{}'); } catch (e) {}
   if (r0.shared) App.onShared(r0.shared);
   else if (r0.voice) startVoice();
+  else if (r0.action) runAction(r0.action);
+  else if (!S().welcomed) setTimeout(openOnboarding, 400);
+  bindPolish();
 })();

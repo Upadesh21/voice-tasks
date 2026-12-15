@@ -382,12 +382,43 @@
     return { person: null, spans: [] };
   }
 
+  // ---------- typing shortcuts: #company #department @person ! ----------
+  var CO_ALIAS = { orderq: 'OrderQ', oq: 'OrderQ', order: 'OrderQ', screenq: 'ScreenQ', sq: 'ScreenQ', screen: 'ScreenQ', esrijana: 'eSrijana', srijana: 'eSrijana', es: 'eSrijana', personal: 'Personal', home: 'Personal', me: 'Personal' };
+  var DEPT_ALIAS = { app: 'Mobile App', mobile: 'Mobile App', mobileapp: 'Mobile App', android: 'Mobile App', ios: 'Mobile App', web: 'Web', website: 'Web', design: 'Design/UI-UX', ui: 'Design/UI-UX', ux: 'Design/UI-UX', uiux: 'Design/UI-UX', marketing: 'Marketing', mkt: 'Marketing', ads: 'Marketing', support: 'Support', bug: 'Support', onboarding: 'Onboarding', onboard: 'Onboarding', setup: 'Onboarding', admin: 'Business & Admin', biz: 'Business & Admin', business: 'Business & Admin', finance: 'Business & Admin', misc: 'Misc', other: 'Misc' };
+  function parseShortcuts(text, people) {
+    var out = { company: null, department: null, person: null, priority: 0, spans: [], tokens: [] };
+    var names = (people || []).map(function (p) { return p.name; }).filter(Boolean);
+    var re = /(^|\s)(#[\w&\/\-]+|@[\w.\-]+|!{1,3}(?:urgent)?)(?=\s|$|[,.;])/gi, m;
+    while ((m = re.exec(text))) {
+      var tok = m[2], start = m.index + m[1].length, end = start + tok.length, kind = null;
+      if (tok.charAt(0) === '#') {
+        var k = tok.slice(1).toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (CO_ALIAS[k]) { out.company = CO_ALIAS[k]; kind = 'co'; }
+        else if (DEPT_ALIAS[k]) { out.department = DEPT_ALIAS[k]; kind = 'dept'; }
+        else {
+          for (var i = 0; i < COMPANIES.length; i++) if (COMPANIES[i].toLowerCase() === k) { out.company = COMPANIES[i]; kind = 'co'; }
+        }
+      } else if (tok.charAt(0) === '@') {
+        var n = tok.slice(1), known = names.filter(function (x) { return x.toLowerCase() === n.toLowerCase(); })[0];
+        out.person = known || (n.charAt(0).toUpperCase() + n.slice(1));
+        kind = 'person';
+      } else { out.priority = 1; kind = 'urgent'; }
+      if (kind) { out.spans.push([start, end]); out.tokens.push({ start: start, end: end, kind: kind }); }
+    }
+    if (out.company === 'Personal') out.department = null;
+    return out;
+  }
+  var COMMAND_RE = /\b(move|moved|change|reschedule|postpone|push|shift|mark|marked|delete|remove|cancel|rename|done with|finished|completed?|what|which|how many|show me|list|anything|do i have|is there|when is|due for)\b/i;
+  function looksLikeCommand(text) { return COMMAND_RE.test(String(text)); }
+
   function parseTask(text, now, settings) {
     settings = settings || {};
     now = now || new Date();
     var opts = timeOpts(settings);
     var original = String(text).trim();
-    var fixed = applyFixes(original, settings.fixes);
+    var fixedRaw = applyFixes(original, settings.fixes);
+    var sc = parseShortcuts(fixedRaw, settings.people);
+    var fixed = blankSpans(fixedRaw, sc.spans).replace(/\s+/g, ' ').trim();
     var rep = parseRepeat(fixed);
     var t1 = blankSpans(fixed, rep.spans);
     var pri = parsePriority(t1);
@@ -397,6 +428,8 @@
     var w = parseWhen(t3, now, opts);
     var title = cleanTitle(t3, w.spans) || fixed;
     var cat = categorize(fixed, settings.keywords);
+    if (sc.company) { cat.company = sc.company; if (sc.company === 'Personal') cat.department = null; else if (!sc.department && !cat.department) cat.department = 'Misc'; }
+    if (sc.department) { cat.department = sc.department; if (!cat.company || cat.company === 'Personal') cat.company = sc.company || settings.defaultWorkCompany || cat.company; }
     if (!cat.company && cat.department && settings.defaultWorkCompany) cat.company = settings.defaultWorkCompany;
     var due = w.due ? w.due.getTime() : null;
     if (rep.repeat && !due) due = firstDue(rep.repeat, now, opts);
@@ -407,8 +440,94 @@
     }
     return {
       title: title, due: due, hasTime: w.hasTime, company: cat.company, department: cat.department,
-      notes: '', original: original, priority: pri.priority, repeat: rep.repeat, person: per.person, subtasks: []
+      notes: '', original: original, priority: sc.priority || pri.priority, repeat: rep.repeat, person: sc.person || per.person, subtasks: []
     };
+  }
+
+  // ---------- money ----------
+  var METHODS = { fonepay: 'Fonepay', bank: 'Bank', 'bank transfer': 'Bank', wire: 'Bank', ach: 'Bank', cash: 'Cash', card: 'Card', 'credit card': 'Card', stripe: 'Stripe', paypal: 'PayPal', wise: 'Wise', zelle: 'Zelle', check: 'Check', cheque: 'Check', esewa: 'eSewa', khalti: 'Khalti' };
+  function parseMoney(input, now, settings) {
+    settings = settings || {};
+    now = now || new Date();
+    var text = applyFixes(String(input).trim(), settings.fixes);
+    var work = ' ' + text + ' ', lower = work.toLowerCase();
+    var out = { type: 'in', amount: null, party: '', company: null, date: startOfDay(now).getTime(), method: '', note: '', tags: [], invoiceNo: '', status: 'unpaid', original: String(input).trim() };
+    function cut(re) { var m = re.exec(work); if (m) { work = work.slice(0, m.index) + ' ' + work.slice(m.index + m[0].length); lower = work.toLowerCase(); } return m; }
+
+    // invoice number
+    var inv = cut(/\b(?:invoice|inv)\s*(?:number|no\.?|#)\s*([A-Za-z]*-?\d[\w\-]*)/i) || cut(/#\s*([A-Za-z]{0,4}-?\d{2,}[\w\-]*)/);
+    if (inv) out.invoiceNo = inv[1].toUpperCase();
+    if (inv) work = work + ' invoice ';
+    // #tags (company tags set the company; others become tags)
+    var tagRe = /(^|\s)#([\w&\-\/]+)/g, tm, tags = [];
+    while ((tm = tagRe.exec(work))) tags.push(tm[2]);
+    tags.forEach(function (t) {
+      var k = t.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (CO_ALIAS[k]) out.company = CO_ALIAS[k]; else out.tags.push(t.toLowerCase());
+    });
+    work = work.replace(/(^|\s)#[\w&\-\/]+/g, ' '); lower = work.toLowerCase();
+
+
+    // amount
+    var am = cut(/(?:\$|usd\s*)\s?(\d[\d,]*(?:\.\d{1,2})?)\s*(k)?\b/i) ||
+      cut(/\b(\d[\d,]*(?:\.\d{1,2})?)\s*(k)?\s*(?:usd|dollars?|bucks|\$)/i) ||
+      cut(/\b(\d[\d,]*(?:\.\d{1,2})?)\s*(k)\b/i) ||
+      cut(/\b(\d[\d,]{1,}(?:\.\d{1,2})?)\b/);
+    if (am) {
+      var v = parseFloat(am[1].replace(/,/g, ''));
+      if (am[2]) v *= 1000;
+      out.amount = Math.round(v * 100);
+    }
+
+    // type
+    if (/\b(invoiced|invoice[ds]?|billed|bill(?:ed)? to|sent (?:an |the )?invoice|raise[ds]? (?:an )?invoice)\b/.test(lower)) out.type = 'invoice';
+    else if (/\b(received|receive|got|collected|came in|deposit(?:ed)?|payment from|paid us|paid me|credited)\b/.test(lower)) out.type = 'in';
+    else if (/\b(paid|pay|spent|spend|bought|purchased|sent (?:money|payment)|expense|debited|transferred to)\b/.test(lower)) out.type = 'out';
+    else if (/\bto\s+[a-z]/.test(lower) && !/\bfrom\b/.test(lower)) out.type = 'out';
+    if (out.type === 'invoice' && /\b(paid|received)\b/.test(lower) && /\bpaid\b/.test(lower)) out.status = 'paid';
+
+    // method
+    var mm = cut(/\b(?:via|by|through|thru|using|on|with)\s+(fonepay|bank transfer|bank|wire|ach|cash|credit card|card|stripe|paypal|wise|zelle|cheque|check|esewa|khalti)\b/i) ||
+      cut(/\b(fonepay|stripe|paypal|zelle|esewa|khalti|cash)\b/i);
+    if (mm) out.method = METHODS[mm[1].toLowerCase()] || '';
+
+    // date (money dates are in the past)
+    var dm = cut(/\b(?:on\s+)?yesterday\b/i);
+    if (dm) { var y = startOfDay(now); y.setDate(y.getDate() - 1); out.date = y.getTime(); }
+    else {
+      var lm = cut(/\b(?:on\s+)?last\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i);
+      if (lm) { var d0 = startOfDay(now), diff = (d0.getDay() - WD[lm[1].toLowerCase()] + 7) % 7 || 7; d0.setDate(d0.getDate() - diff); out.date = d0.getTime(); }
+      else {
+        var w = parseWhen(work, now, { defaultHour: 0 });
+        if (w.due) {
+          var dd = startOfDay(w.due);
+          var eod = startOfDay(now); eod.setDate(eod.getDate() + 1);
+          if (dd >= eod) { if ((dd - now) / 86400000 < 8) dd.setDate(dd.getDate() - 7); else dd.setFullYear(dd.getFullYear() - 1); }
+          out.date = dd.getTime();
+          work = blankSpans(work, w.spans.map(function (sp) { return [sp[0] - 1 < 0 ? 0 : sp[0] - 1, sp[1] - 1]; }));
+        }
+      }
+    }
+    lower = work.toLowerCase();
+
+    // party
+    var stop = '(?=\\s+(?:for|via|by|through|on|in|as|towards|regarding|re|against|with|today|yesterday)\\b|[,.;]|\\s*$)';
+    var pm = new RegExp('\\b(?:from|to|invoiced|billed|bill|invoice(?:\\s+to)?|paid by)\\s+([A-Za-z0-9&\'.\\- ]{2,40}?)' + stop, 'i').exec(work) ||
+      new RegExp('^\\s*([A-Z][\\w&\'.\\-]*(?:\\s+[A-Z&][\\w&\'.\\-]*){0,3})\\s+(?:paid|sent|transferred)\\b').exec(work);
+    if (pm) {
+      out.party = pm[1].replace(/\b(us|me|the|an?|amount|payment|money)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+      work = work.replace(pm[0], ' ');
+    }
+    // note: "for ..." or what's left
+    var nm = /\bfor\s+(.+?)\s*$/i.exec(work);
+    var note = nm ? nm[1].replace(/\s+invoice\s*$/i, '') : work.replace(/\b(received|receive|got|collected|paid|pay|spent|invoiced|invoice|billed|sent|from|to|via|by|us|me|payment|amount|dollars?|usd|of|a|an|the|on|today)\b/gi, ' ');
+    out.note = note.replace(/\s+/g, ' ').replace(/^[\s,.;:-]+|[\s,.;:-]+$/g, '');
+    if (out.note) out.note = out.note.charAt(0).toUpperCase() + out.note.slice(1);
+    if (!out.company) {
+      var cat = categorize(text, settings.keywords);
+      out.company = cat.company && cat.company !== 'Personal' ? cat.company : null;
+    }
+    return out;
   }
 
   // ---------- WhatsApp ----------
@@ -487,7 +606,7 @@
     (settings.people || []).forEach(function (p) { if (p.name) vocab.push(p.name); });
     Object.keys(kw.companies || {}).forEach(function (c) { (kw.companies[c] || []).forEach(function (w) { if (/[A-Z]/.test(w) || w.length > 3) vocab.push(w); }); });
     var days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    var tasksCtx = (openTasks || []).slice(0, 120).map(function (t) {
+    var tasksCtx = (openTasks || []).slice(0, 80).map(function (t) {
       return { id: t.id, title: t.title, due: t.due ? localIso(new Date(t.due)) : null, company: t.company || null, person: t.person || null, done: !!t.done };
     });
     var lines = [
@@ -511,18 +630,28 @@
       'Task fields: title (short imperative, no date/time/priority/repeat words), company (or null if unclear), department (work only, else null), due ("YYYY-MM-DDTHH:MM" local, or null), has_time (true if a time of day was said), notes, priority (1 if urgent/important/ASAP else 0), repeat (null or {"freq":"daily"|"workdays"|"weekly"|"monthly"|"yearly","interval":1,"days":[0-6 weekday numbers, Sunday=0]}), person (who the task is delegated to, e.g. "ask Nischal to fix checkout" -> person "Nischal", title "Fix checkout"; else null), subtasks (array of short strings if the user listed steps, else []).',
       'If a date is given without a time use ' + (settings.defaultTime || '09:00') + '. A repeating task without a date starts at its next occurrence.',
       'Edit fields: id plus only the fields that change, from: title, due, has_time, done (true), delete (true), priority, person, company, department, notes, repeat.',
-      'Respond with JSON only: {"transcript":"","action":"add","tasks":[],"edits":[],"answer":"","answer_ids":[]}',
-      '',
-      'EXISTING OPEN TASKS: ' + JSON.stringify(tasksCtx)
+      'Tokens like #OrderQ or #web set the company/department, @Name sets the person, and ! means urgent; remove them from titles.',
+      'Respond with JSON only: {"transcript":"","action":"add","tasks":[],"edits":[],"answer":"","answer_ids":[]}'
     );
+    if (tasksCtx.length) lines.push('', 'EXISTING OPEN TASKS: ' + JSON.stringify(tasksCtx));
+    else if (mode !== 'chat') lines.push('', 'No existing task list is attached; if the user clearly asks to edit or ask about tasks, return action "add" with no tasks and put "NEED_TASKS" in answer.');
     if (mode !== 'voice') lines.push('', 'INPUT:', String(input));
     return lines.join('\n');
   }
 
+  function genConfig(settings) {
+    settings = settings || {};
+    var cfg = { temperature: 0.2, responseMimeType: 'application/json' };
+    if (!settings.noThinkingCfg) {
+      var m = String(settings.model || '');
+      cfg.thinkingConfig = /2\.5/.test(m) ? { thinkingBudget: 0 } : { thinkingLevel: 'minimal' };
+    }
+    return cfg;
+  }
   function geminiBody(text, mode, now, settings, openTasks) {
     return {
       contents: [{ role: 'user', parts: [{ text: geminiPrompt(text, mode, now, settings, openTasks) }] }],
-      generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
+      generationConfig: genConfig(settings)
     };
   }
 
@@ -597,7 +726,7 @@
     COMPANIES: COMPANIES, WORK: WORK, DEPTS: DEPTS, DEFAULT_KEYWORDS: DEFAULT_KEYWORDS,
     parseWhen: parseWhen, cleanTitle: cleanTitle, categorize: categorize, splitTasks: splitTasks,
     parseTask: parseTask, parseInput: parseInput, isChat: isChat, extractFromChat: extractFromChat,
-    geminiBody: geminiBody, geminiPrompt: geminiPrompt, parseGemini: parseGemini, pickModel: pickModel, localIso: localIso,
+    parseMoney: parseMoney, geminiBody: geminiBody, geminiPrompt: geminiPrompt, genConfig: genConfig, parseShortcuts: parseShortcuts, looksLikeCommand: looksLikeCommand, blankSpans: blankSpans, parseGemini: parseGemini, pickModel: pickModel, localIso: localIso,
     applyFixes: applyFixes, DEFAULT_FIXES: DEFAULT_FIXES, parseRepeat: parseRepeat, nextDue: nextDue, repeatLabel: repeatLabel,
     parsePriority: parsePriority, parsePerson: parsePerson
   };
