@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Voice Tasks</string>
+    <string name="share_label">Add to Voice Tasks</string>
+    <string name="widget_label">Speak a task</string>
+    <string name="widget_text">Speak a task</string>
+    <string name="shortcut_voice_short">Speak a task</string>
+    <string name="shortcut_voice_long">Speak a new task</string>
+</resources>

@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application'
+}
+
+def buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+
+android {
+    namespace 'com.upadesh.voicetasks'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.upadesh.voicetasks"
+        minSdk 29
+        targetSdk 34
+        versionCode buildNumber
+        versionName "1.0.${buildNumber}"
+    }
+
+    // A fixed key so every new build installs as an update (your tasks are kept).
+    signingConfigs {
+        release {
+            storeFile file("voicetasks.jks")
+            storePassword "voicetasks"
+            keyAlias "voicetasks"
+            keyPassword "voicetasks"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
