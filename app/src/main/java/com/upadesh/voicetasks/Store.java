@@ -18,6 +18,7 @@ public final class Store {
     private Store() { }
 
     public interface Updater { void apply(JSONObject task) throws Exception; }
+    public interface RootUpdater { void apply(JSONObject root) throws Exception; }
 
     public static synchronized String read(Context c) {
         File f = new File(c.getFilesDir(), FILE);
@@ -96,5 +97,19 @@ public final class Store {
             }
         } catch (Exception ignored) { }
         return null;
+    }
+
+    /** Changes the whole data file at once (used when completing a repeating task from a notification). */
+    public static synchronized boolean updateRoot(Context c, RootUpdater u) {
+        try {
+            String raw = read(c);
+            if (raw.isEmpty()) return false;
+            JSONObject root = new JSONObject(raw);
+            u.apply(root);
+            write(c, root.toString());
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 }

@@ -42,13 +42,13 @@ jobs:
           git push -f origin build-logs
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk "VoiceTasks-1.0.${{ github.run_number }}.apk"
+        run: cp app/build/outputs/apk/release/app-release.apk "VoiceTasks-1.1.${{ github.run_number }}.apk"
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Voice Tasks 1.0.${{ github.run_number }}
+          tag_name: v1.1.${{ github.run_number }}
+          name: Voice Tasks 1.1.${{ github.run_number }}
           body: |
             Download the .apk file below on your Android device, open it, and tap Install.
             Installing a newer version over an older one keeps all your tasks.

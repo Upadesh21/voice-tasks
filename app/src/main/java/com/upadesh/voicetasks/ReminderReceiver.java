@@ -11,6 +11,7 @@ import android.graphics.Color;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Shows the reminder notification and handles its Done / Snooze buttons. */
@@ -41,10 +42,41 @@ public class ReminderReceiver extends BroadcastReceiver {
         if (ACTION_FIRE.equals(action)) {
             show(c, nm, id, intent.getStringExtra("title"));
         } else if (ACTION_DONE.equals(action)) {
-            Store.updateTask(c, id, t -> {
-                t.put("done", true);
-                t.put("doneAt", System.currentTimeMillis());
+            final long now = System.currentTimeMillis();
+            Store.updateRoot(c, root -> {
+                JSONArray tasks = root.optJSONArray("tasks");
+                if (tasks == null) return;
+                JSONObject settings = root.optJSONObject("settings");
+                for (int i = 0; i < tasks.length(); i++) {
+                    JSONObject t = tasks.optJSONObject(i);
+                    if (t == null || !id.equals(t.optString("id"))) continue;
+                    JSONObject rep = t.optJSONObject("repeat");
+                    if (rep != null) {
+                        JSONObject rec = new JSONObject(t.toString());
+                        rec.put("id", id + "-" + now);
+                        rec.put("done", true);
+                        rec.put("doneAt", now);
+                        rec.put("repeat", JSONObject.NULL);
+                        rec.put("repeatOf", id);
+                        rec.put("focus", false);
+                        rec.put("remind", false);
+                        tasks.put(rec);
+                        t.put("due", Repeat.nextDue(t.optLong("due", now), rep, now, settings != null ? settings.optJSONArray("weekend") : null));
+                        t.put("focus", false);
+                        JSONArray steps = t.optJSONArray("subtasks");
+                        if (steps != null) for (int k = 0; k < steps.length(); k++) {
+                            JSONObject st = steps.optJSONObject(k);
+                            if (st != null) st.put("done", false);
+                        }
+                    } else {
+                        t.put("done", true);
+                        t.put("doneAt", now);
+                        t.put("focus", false);
+                    }
+                    break;
+                }
             });
+            Alarms.rescheduleAll(c);
             if (nm != null) nm.cancel(id.hashCode());
         } else if (ACTION_SNOOZE.equals(action)) {
             final long when = System.currentTimeMillis() + 60L * 60L * 1000L;

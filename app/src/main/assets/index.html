@@ -3,66 +3,107 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>Voice Tasks</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="app">
-  <header class="top">
-    <div class="top-row">
-      <h1>Tasks</h1>
-      <div class="top-actions">
-        <button class="icon-btn" id="btnSearch" aria-label="Search">
-          <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+<div id="app" class="layout">
+  <aside id="sidebar" class="sidebar" aria-label="Lists"></aside>
+  <div id="drawerScrim" class="drawer-scrim"></div>
+
+  <section id="main" class="main">
+    <header id="nav" class="nav">
+      <button class="nav-btn only-narrow" id="btnMenu" aria-label="Lists">
+        <svg viewBox="0 0 24 24"><path d="M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z"/></svg><span>Lists</span>
+      </button>
+      <div class="nav-title" id="navTitle"></div>
+      <div class="nav-right">
+        <button class="nav-icon only-narrow" id="btnSettingsNarrow" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7zm7.43-2.53c.04-.32.07-.64.07-.97s-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1s.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.66z"/></svg></button>
+      </div>
+    </header>
+
+    <div id="scroller" class="scroller">
+      <div class="large-title">
+        <h1 id="title">Today</h1>
+        <div class="subtitle" id="subtitle"></div>
+      </div>
+      <label class="searchbar">
+        <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+        <input id="search" type="search" placeholder="Search" autocomplete="off" enterkeyhint="search">
+      </label>
+      <div class="quick-lists only-narrow" id="quickLists"></div>
+      <div class="chips" id="chips"></div>
+      <div id="list" class="list"></div>
+      <div class="bottom-space"></div>
+    </div>
+
+    <div class="composer-wrap">
+      <div class="composer">
+        <button class="c-btn" id="btnPaste" aria-label="Paste from clipboard">
+          <svg viewBox="0 0 24 24"><path d="M19 2h-4.18C14.4.84 13.3 0 12 0S9.6.84 9.18 2H5c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 18H5V4h2v3h10V4h2v16z"/></svg>
         </button>
-        <button class="icon-btn" id="btnSettings" aria-label="Settings">
-          <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+        <textarea id="input" rows="1" placeholder="New task, or paste a chat" enterkeyhint="enter"></textarea>
+        <button class="mic" id="btnMic" aria-label="Speak">
+          <svg class="i-mic" viewBox="0 0 24 24"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg>
+          <svg class="i-send" viewBox="0 0 24 24"><path d="M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8z"/></svg>
         </button>
       </div>
     </div>
-    <input id="search" class="search hidden" type="search" placeholder="Search tasks…" autocomplete="off">
-    <nav class="views" id="views"></nav>
-    <div class="chips" id="companyChips"></div>
-    <div class="chips sub hidden" id="deptChips"></div>
-  </header>
+  </section>
 
-  <main id="list" class="list"></main>
-
-  <footer class="composer">
-    <button class="icon-btn" id="btnPaste" aria-label="Paste">
-      <svg viewBox="0 0 24 24"><path d="M19 2h-4.18C14.4.84 13.3 0 12 0S9.6.84 9.18 2H5c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 18H5V4h2v3h10V4h2v16z"/></svg>
-    </button>
-    <textarea id="input" rows="1" placeholder="Type, speak, or paste a WhatsApp chat…"></textarea>
-    <button class="mic" id="btnMic" aria-label="Speak">
-      <svg class="i-mic" viewBox="0 0 24 24"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg>
-      <svg class="i-send" viewBox="0 0 24 24"><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>
-    </button>
-  </footer>
+  <aside id="detail" class="detail" aria-label="Details"></aside>
 </div>
 
 <div id="scrim" class="scrim hidden"></div>
 <section id="sheet" class="sheet hidden" role="dialog" aria-modal="true"></section>
+
+<div id="voice" class="voice hidden" role="dialog" aria-modal="true">
+  <div class="voice-panel">
+    <div class="v-mode" id="vMode">Listening</div>
+    <div class="v-orb" id="vOrb"><div class="v-ring"></div><div class="v-core">
+      <svg viewBox="0 0 24 24"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg>
+    </div></div>
+    <div class="v-time" id="vTime">0:00</div>
+    <div class="v-live" id="vLive"></div>
+    <div class="v-actions">
+      <button class="v-cancel" id="vCancel">Cancel</button>
+      <button class="v-done" id="vDone">Done</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast hidden"></div>
 
 <script>
-/* Browser fallback so the page also works outside the Android app (for testing). */
+/* Browser stand-in so the page also runs outside the Android app (for testing). */
 if (!window.Android) {
   window.Android = {
     load: function () { return localStorage.getItem('vt-data') || ''; },
     save: function (s) { localStorage.setItem('vt-data', s); },
     ready: function () { return '{}'; },
-    startVoice: function () {
-      var t = prompt('Say your task (browser test):');
-      setTimeout(function () { t ? App.onVoice(t) : App.onVoiceCancel(); }, 10);
+    systemDark: function () { return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches; },
+    setBars: function () {},
+    voiceStart: function (mode) {
+      var t0 = Date.now(), self = this;
+      this._lv = setInterval(function () { App.onVoiceLevel(Math.random()); }, 120);
+      if (mode === 'listen') this._pt = setTimeout(function () { App.onVoicePartial('call ram tomorrow at 3pm about the screen cube demo'); }, 600);
     },
+    voiceStop: function () {
+      clearInterval(this._lv);
+      var self = this;
+      setTimeout(function () { if (App._mode === 'listen') App.onVoiceResult('call ram tomorrow at 3pm about the screen cube demo'); else App.onAudioReady(true, ''); }, 200);
+    },
+    voiceCancel: function () { clearInterval(this._lv); clearTimeout(this._pt); },
+    geminiAudio: function (id) { setTimeout(function () { App.onGemini(id, false, 'No connection: browser test'); }, 400); },
+    gemini: function (id) { setTimeout(function () { App.onGemini(id, false, 'No connection: browser test'); }, 300); },
+    listModels: function (id) { setTimeout(function () { App.onModels(id, false, 'browser'); }, 300); },
     getClipboard: function () { return ''; },
-    gemini: function (id) { setTimeout(function () { App.onGemini(id, false, 'Not available in browser'); }, 300); },
-    listModels: function (id) { setTimeout(function () { App.onModels(id, false, 'Not available in browser'); }, 300); },
+    sendWhatsApp: function (p, t) { console.log('WA', p, t); },
     canNotify: function () { return true; }, requestNotify: function () {},
     exactAlarmsAllowed: function () { return true; }, openExactAlarmSettings: function () {},
     openAppSettings: function () {}, openBatterySettings: function () {},
-    testReminder: function () { alert('Test reminder scheduled (browser mock)'); },
-    exportData: function () { alert('Export (browser mock)'); }, importData: function () {},
+    testReminder: function () {}, exportData: function () {}, importData: function () {},
     vibrate: function () {}, version: function () { return 'browser'; }
   };
 }

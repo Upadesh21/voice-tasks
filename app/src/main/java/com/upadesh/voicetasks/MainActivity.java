@@ -9,13 +9,15 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.Settings;
-import android.speech.RecognizerIntent;
+import android.view.View;
+import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -29,34 +31,39 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
 
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements VoiceInput.Listener {
     public static final String ACTION_VOICE = "com.upadesh.voicetasks.VOICE";
-    private static final int REQ_VOICE = 11;
     private static final int REQ_EXPORT = 12;
     private static final int REQ_IMPORT = 13;
     private static final int REQ_NOTIFY = 14;
+    private static final int REQ_MIC = 15;
 
     private WebView web;
     private volatile boolean pageReady = false;
     private String pendingShared = null;
     private boolean pendingVoice = false;
     private String pendingExport = null;
+    private VoiceInput voice;
+    private String micWaitMode = null;
+    private String micWaitLang = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         ReminderReceiver.ensureChannel(this);
+        voice = new VoiceInput(this, this);
 
         web = new WebView(this);
+        web.setBackgroundColor(isSystemDark() ? 0xFF000000 : 0xFFF2F2F7);
         WebSettings ws = web.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
         ws.setAllowFileAccess(true);
         ws.setTextZoom(100);
+        ws.setMediaPlaybackRequiresUserGesture(false);
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         web.addJavascriptInterface(new Bridge(), "Android");
         web.setWebViewClient(new WebViewClient() {
@@ -69,6 +76,7 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
+        applyBars(isSystemDark());
         handleIntent(getIntent());
         web.loadUrl("file:///android_asset/index.html");
     }
@@ -88,6 +96,28 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        // Leaving the app mid-recording cancels it rather than recording in the background.
+        if (voice.isActive()) {
+            voice.cancel();
+            js("App.onVoiceError(" + JSONObject.quote("Recording stopped because you left the app.") + ")");
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        voice.cancel();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (pageReady) js("window.App && App.onSystemTheme()");
+    }
+
+    @Override
     public void onBackPressed() {
         if (!pageReady) { super.onBackPressed(); return; }
         web.evaluateJavascript("(window.App && App.back()) ? 'yes' : 'no'", value -> {
@@ -104,7 +134,6 @@ public class MainActivity extends Activity {
         } else if (ACTION_VOICE.equals(action)) {
             pendingVoice = true;
         }
-        // Consume so a rotation or resume does not repeat it.
         i.setAction(Intent.ACTION_MAIN);
     }
 
@@ -119,41 +148,74 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void js(final String code) {
+    void js(final String code) {
         runOnUiThread(() -> web.evaluateJavascript(code, null));
     }
 
-    private void startVoice(String lang) {
-        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Say your task…");
-        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-        if (lang != null && lang.length() > 0) {
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
-        }
-        try {
-            startActivityForResult(i, REQ_VOICE);
-        } catch (ActivityNotFoundException e) {
-            js("App.onVoiceError(" + JSONObject.quote("No voice input on this device. Tap the text box and use the keyboard's mic.") + ")");
+    private boolean isSystemDark() {
+        return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyBars(boolean dark) {
+        int bg = dark ? 0xFF000000 : 0xFFF2F2F7;
+        getWindow().setStatusBarColor(bg);
+        getWindow().setNavigationBarColor(bg);
+        web.setBackgroundColor(bg);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                c.setSystemBarsAppearance(dark ? 0 : mask, mask);
+            }
+        } else {
+            View d = getWindow().getDecorView();
+            int flags = d.getSystemUiVisibility();
+            int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            d.setSystemUiVisibility(dark ? (flags & ~light) : (flags | light));
         }
     }
+
+    // ----- voice -----
+    private void startVoice(String mode, String lang) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            micWaitMode = mode;
+            micWaitLang = lang;
+            requestPermissions(new String[]{ Manifest.permission.RECORD_AUDIO }, REQ_MIC);
+            return;
+        }
+        if ("record".equals(mode)) voice.startRecording();
+        else voice.startListening(lang);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_MIC) {
+            boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            String mode = micWaitMode, lang = micWaitLang;
+            micWaitMode = null;
+            if (ok && mode != null) startVoice(mode, lang);
+            else js("App.onVoiceError(" + JSONObject.quote("Voice needs microphone access. Allow it in App info → Permissions.") + ")");
+        }
+    }
+
+    @Override public void onLevel(float level) { js("App.onVoiceLevel(" + String.format(Locale.US, "%.2f", level) + ")"); }
+    @Override public void onPartial(String text) { js("App.onVoicePartial(" + JSONObject.quote(text) + ")"); }
+    @Override public void onFinalText(String text) { js("App.onVoiceResult(" + JSONObject.quote(text) + ")"); }
+    @Override public void onAudioReady(boolean ok, String error) { js("App.onAudioReady(" + ok + "," + JSONObject.quote(error == null ? "" : error) + ")"); }
+    @Override public void onError(String message) { js("App.onVoiceError(" + JSONObject.quote(message) + ")"); }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_VOICE) {
-            ArrayList<String> res = (resultCode == RESULT_OK && data != null)
-                    ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
-            if (res != null && !res.isEmpty()) js("App.onVoice(" + JSONObject.quote(res.get(0)) + ")");
-            else js("App.onVoiceCancel()");
-        } else if (requestCode == REQ_EXPORT) {
+        if (requestCode == REQ_EXPORT) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null && pendingExport != null) {
                 try (OutputStream os = getContentResolver().openOutputStream(data.getData(), "wt")) {
                     os.write(pendingExport.getBytes(StandardCharsets.UTF_8));
                     js("App.toast('Backup saved')");
                 } catch (Exception e) {
-                    js("App.toast(" + JSONObject.quote("Could not save: " + e.getMessage()) + ")");
+                    js("App.toast(" + JSONObject.quote("Couldn't save: " + e.getMessage()) + ")");
                 }
             }
             pendingExport = null;
@@ -166,7 +228,7 @@ public class MainActivity extends Activity {
                     while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
                     js("App.onImport(" + JSONObject.quote(new String(bos.toByteArray(), StandardCharsets.UTF_8)) + ")");
                 } catch (Exception e) {
-                    js("App.toast(" + JSONObject.quote("Could not read: " + e.getMessage()) + ")");
+                    js("App.toast(" + JSONObject.quote("Couldn't read: " + e.getMessage()) + ")");
                 }
             }
         }
@@ -210,12 +272,33 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void startVoice(final String lang) { runOnUiThread(() -> MainActivity.this.startVoice(lang)); }
+        public boolean systemDark() { return isSystemDark(); }
+
+        @JavascriptInterface
+        public void setBars(final boolean dark) { runOnUiThread(() -> applyBars(dark)); }
+
+        @JavascriptInterface
+        public void voiceStart(final String mode, final String lang) { runOnUiThread(() -> startVoice(mode, lang)); }
+
+        @JavascriptInterface
+        public void voiceStop() { runOnUiThread(() -> voice.stop()); }
+
+        @JavascriptInterface
+        public void voiceCancel() { runOnUiThread(() -> voice.cancel()); }
+
+        @JavascriptInterface
+        public void geminiAudio(final String reqId, final String key, final String model, final String prompt) {
+            new Thread(() -> {
+                String[] r = voice.sendRecordingToGemini(key, model, prompt);
+                js("App.onGemini(" + JSONObject.quote(reqId) + "," + ("ok".equals(r[0]) ? "true" : "false") + "," + JSONObject.quote(r[1]) + ")");
+            }).start();
+        }
 
         @JavascriptInterface
         public String getClipboard() {
             final String[] out = { "" };
             final Object lock = new Object();
+            final boolean[] done = { false };
             runOnUiThread(() -> {
                 try {
                     ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -225,10 +308,10 @@ public class MainActivity extends Activity {
                         if (t != null) out[0] = t.toString();
                     }
                 } catch (Exception ignored) { }
-                synchronized (lock) { lock.notifyAll(); }
+                synchronized (lock) { done[0] = true; lock.notifyAll(); }
             });
             synchronized (lock) {
-                try { lock.wait(1500); } catch (InterruptedException ignored) { }
+                try { if (!done[0]) lock.wait(1500); } catch (InterruptedException ignored) { }
             }
             return out[0];
         }
@@ -248,6 +331,29 @@ public class MainActivity extends Activity {
                 String[] r = Http.request("GET", "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", key, null);
                 js("App.onModels(" + JSONObject.quote(reqId) + "," + ("ok".equals(r[0]) ? "true" : "false") + "," + JSONObject.quote(r[1]) + ")");
             }).start();
+        }
+
+        @JavascriptInterface
+        public void sendWhatsApp(final String phone, final String text) {
+            runOnUiThread(() -> {
+                String digits = phone == null ? "" : phone.replaceAll("[^0-9]", "");
+                try {
+                    if (!digits.isEmpty()) {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + digits + "?text=" + Uri.encode(text))));
+                        return;
+                    }
+                    Intent s = new Intent(Intent.ACTION_SEND);
+                    s.setType("text/plain");
+                    s.putExtra(Intent.EXTRA_TEXT, text);
+                    for (String pkg : new String[]{ "com.whatsapp", "com.whatsapp.w4b" }) {
+                        try { s.setPackage(pkg); startActivity(s); return; } catch (ActivityNotFoundException ignored) { }
+                    }
+                    s.setPackage(null);
+                    startActivity(Intent.createChooser(s, "Send task"));
+                } catch (Exception e) {
+                    js("App.toast(" + JSONObject.quote("Couldn't open WhatsApp") + ")");
+                }
+            });
         }
 
         @JavascriptInterface
@@ -319,10 +425,12 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void vibrate() {
+        public void vibrate(String type) {
             try {
                 Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-                if (v != null) v.vibrate(VibrationEffect.createOneShot(25, VibrationEffect.DEFAULT_AMPLITUDE));
+                if (v == null) return;
+                int effect = "success".equals(type) ? VibrationEffect.EFFECT_CLICK : VibrationEffect.EFFECT_TICK;
+                v.vibrate(VibrationEffect.createPredefined(effect));
             } catch (Exception ignored) { }
         }
 

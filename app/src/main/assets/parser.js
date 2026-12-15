@@ -244,21 +244,170 @@
     return { defaultHour: parseInt(p[0], 10) || 9, defaultMinute: parseInt(p[1], 10) || 0 };
   }
 
+  // ---------- word fixes (speech mistakes) ----------
+  var DEFAULT_FIXES = [
+    { to: 'ScreenQ', from: ['screen cube', 'screen queue', 'screen cue', 'screen q', 'screen queues', 'screen kyu', 'screen queue tv', 'screenq'] },
+    { to: 'OrderQ', from: ['order cube', 'order queue', 'order cue', 'order q', 'other queue', 'order kyu', 'orderq', 'order queues'] },
+    { to: 'eSrijana', from: ['e srijana', 'e-srijana', 'esrijana', 'e sirjana', 'e shrijana', 'ishrijana', 'e srijna', 'esirjana', 'e sarjana'] }
+  ];
+  function applyFixes(text, fixes) {
+    var out = String(text);
+    (fixes || DEFAULT_FIXES).forEach(function (f) {
+      var list = (Array.isArray(f.from) ? f.from : String(f.from || '').split(',')).map(function (x) { return String(x).trim(); }).filter(Boolean);
+      list.sort(function (a, b) { return b.length - a.length; });
+      list.forEach(function (w) {
+        out = out.replace(new RegExp('(^|[^A-Za-z0-9])' + esc(w) + '(?=$|[^A-Za-z0-9])', 'gi'), function (m, pre) { return pre + f.to; });
+      });
+    });
+    return out;
+  }
+
+  function blankSpans(text, spans) {
+    var s = String(text);
+    spans.forEach(function (sp) { s = s.slice(0, sp[0]) + blank(sp[1] - sp[0]) + s.slice(sp[1]); });
+    return s;
+  }
+  function findAll(text, re) {
+    var spans = [], m, r = new RegExp(re.source, re.flags.indexOf('g') >= 0 ? re.flags : re.flags + 'g');
+    while ((m = r.exec(text))) { spans.push([m.index, m.index + m[0].length, m]); if (!m[0].length) r.lastIndex++; }
+    return spans;
+  }
+
+  // ---------- priority ----------
+  var PRIORITY_RE = /\b(?:(?:this\s+is\s+|it'?s\s+|very\s+)?(?:urgent(?:ly)?|asap|high[\s-]priority|top[\s-]priority|critical|important|priority)|as\s+soon\s+as\s+possible)\b[!:,]?/i;
+  function parsePriority(text) {
+    var spans = findAll(text, PRIORITY_RE);
+    return { priority: spans.length ? 1 : 0, spans: spans.map(function (x) { return [x[0], x[1]]; }) };
+  }
+
+  // ---------- repeat ----------
+  var DAY_NAMES = '(sunday|monday|tuesday|wednesday|thursday|friday|saturday)s?';
+  function parseRepeat(text) {
+    var t = String(text).toLowerCase(), m, rep = null, span = null;
+    var tests = [
+      [/\bevery\s+(?:week\s*day|weekday|work\s*day|workday|working\s+day|business\s+day)s?\b/, function () { return { freq: 'workdays', interval: 1, days: [] }; }],
+      [/\b(?:every\s*day|everyday|daily|each\s+day)\b/, function () { return { freq: 'daily', interval: 1, days: [] }; }],
+      [new RegExp('\\b(?:every|each|on)\\s+' + DAY_NAMES + '(?:\\s*(?:,|and|&)\\s*' + DAY_NAMES + ')?(?:\\s*(?:,|and|&)\\s*' + DAY_NAMES + ')?\\b'), function (m) {
+        if (/^on\s/.test(m[0]) && !/s\b/.test(m[0].replace(/^on\s+/, '').split(/\s/)[0])) return null; // "on monday" is a date, "on mondays" repeats
+        var days = [m[1], m[2], m[3]].filter(Boolean).map(function (d) { return WD[d]; });
+        return { freq: 'weekly', interval: 1, days: days };
+      }],
+      [/\bevery\s+(other|second|2|two|3|three)?\s*weeks?\b|\b(?:weekly|each\s+week)\b|\bevery\s+fortnight\b/, function (m) {
+        var n = m[1] ? ({ other: 2, second: 2, '2': 2, two: 2, '3': 3, three: 3 })[m[1]] : (/fortnight/.test(m[0]) ? 2 : 1);
+        return { freq: 'weekly', interval: n, days: [] };
+      }],
+      [/\bevery\s+(other|2|two|3|three)?\s*months?\b|\b(?:monthly|each\s+month)\b/, function (m) {
+        var n = m[1] ? ({ other: 2, '2': 2, two: 2, '3': 3, three: 3 })[m[1]] : 1;
+        return { freq: 'monthly', interval: n, days: [] };
+      }],
+      [/\b(?:every\s+year|yearly|annually|each\s+year)\b/, function () { return { freq: 'yearly', interval: 1, days: [] }; }]
+    ];
+    for (var i = 0; i < tests.length && !rep; i++) {
+      m = tests[i][0].exec(t);
+      if (m) { var r = tests[i][1](m); if (r) { rep = r; span = [m.index, m.index + m[0].length]; } }
+    }
+    return { repeat: rep, spans: span ? [span] : [] };
+  }
+
+  function nextDue(due, rep, now, weekend) {
+    if (!rep) return null;
+    weekend = weekend || [6];
+    var d = new Date(due || now.getTime()), guard = 0;
+    function step() {
+      if (rep.freq === 'daily') d.setDate(d.getDate() + (rep.interval || 1));
+      else if (rep.freq === 'workdays') { do { d.setDate(d.getDate() + 1); } while (weekend.indexOf(d.getDay()) >= 0); }
+      else if (rep.freq === 'weekly') {
+        if (rep.days && rep.days.length) { do { d.setDate(d.getDate() + 1); } while (rep.days.indexOf(d.getDay()) < 0); }
+        else d.setDate(d.getDate() + 7 * (rep.interval || 1));
+      } else if (rep.freq === 'monthly') {
+        var day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + (rep.interval || 1));
+        d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+      } else if (rep.freq === 'yearly') d.setFullYear(d.getFullYear() + 1);
+      else d.setDate(d.getDate() + 1);
+    }
+    step();
+    while (d.getTime() <= now.getTime() && guard++ < 1000) step();
+    return d.getTime();
+  }
+
+  function firstDue(rep, now, opts) {
+    var d = new Date(now.getTime());
+    d.setHours(opts.defaultHour, opts.defaultMinute, 0, 0);
+    if (rep.freq === 'weekly' && rep.days && rep.days.length) {
+      for (var i = 0; i < 8; i++) {
+        if (rep.days.indexOf(d.getDay()) >= 0 && d > now) return d.getTime();
+        d.setDate(d.getDate() + 1);
+      }
+    }
+    if (d <= now) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  }
+
+  function repeatLabel(rep) {
+    if (!rep) return '';
+    var names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    if (rep.freq === 'daily') return rep.interval > 1 ? 'Every ' + rep.interval + ' days' : 'Daily';
+    if (rep.freq === 'workdays') return 'Workdays';
+    if (rep.freq === 'weekly') {
+      if (rep.days && rep.days.length) return 'Every ' + rep.days.map(function (x) { return names[x]; }).join(', ');
+      return rep.interval === 2 ? 'Every 2 weeks' : (rep.interval > 2 ? 'Every ' + rep.interval + ' weeks' : 'Weekly');
+    }
+    if (rep.freq === 'monthly') return rep.interval > 1 ? 'Every ' + rep.interval + ' months' : 'Monthly';
+    if (rep.freq === 'yearly') return 'Yearly';
+    return '';
+  }
+
+  // ---------- people ----------
+  var NOT_NAMES = /^(me|us|him|her|them|everyone|team|someone|my|the|a|an|it|this|that)$/i;
+  function parsePerson(text, people) {
+    var names = (people || []).map(function (p) { return p.name; }).filter(Boolean);
+    var verbs = '(?:ask|tell|remind|get|have|assign|delegate|message|ping|follow\\s+up\\s+with)';
+    var re = new RegExp('^\\s*(?:please\\s+)?' + verbs + '\\s+(?:to\\s+)?([A-Z][a-zA-Z]+(?:\\s+[A-Z][a-zA-Z]+)?)\\s+(?:to\\s+|about\\s+)?');
+    var m = re.exec(text);
+    if (m && !NOT_NAMES.test(m[1].split(' ')[0])) return { person: m[1], spans: [[m.index, m.index + m[0].length]], keepTitle: /follow|message|ping/i.test(m[0]) };
+    // known people, any case
+    for (var i = 0; i < names.length; i++) {
+      var r2 = new RegExp('^\\s*(?:please\\s+)?' + verbs + '\\s+(' + esc(names[i]) + ')\\b\\s*(?:to\\s+|about\\s+)?', 'i');
+      var m2 = r2.exec(text);
+      if (m2) return { person: names[i], spans: [[m2.index, m2.index + m2[0].length]], keepTitle: false };
+    }
+    var r3 = /\b(?:assign(?:ed)?|delegate(?:d)?|give)\s+(?:it\s+|this\s+)?to\s+([A-Z][a-zA-Z]+)\b/;
+    var m3 = r3.exec(text);
+    if (m3 && !NOT_NAMES.test(m3[1])) return { person: m3[1], spans: [[m3.index, m3.index + m3[0].length]], keepTitle: false };
+    for (var j = 0; j < names.length; j++) {
+      var r4 = new RegExp('\\b(?:assign(?:ed)?|delegate(?:d)?|give)\\s+(?:it\\s+|this\\s+)?to\\s+(' + esc(names[j]) + ')\\b', 'i');
+      var m4 = r4.exec(text);
+      if (m4) return { person: names[j], spans: [[m4.index, m4.index + m4[0].length]], keepTitle: false };
+    }
+    return { person: null, spans: [] };
+  }
+
   function parseTask(text, now, settings) {
     settings = settings || {};
-    var w = parseWhen(text, now, timeOpts(settings));
-    var title = cleanTitle(text, w.spans) || String(text).trim();
-    var cat = categorize(text, settings.keywords);
-    // Work-looking task (a department matched) but no company named: use the default work company.
+    now = now || new Date();
+    var opts = timeOpts(settings);
+    var original = String(text).trim();
+    var fixed = applyFixes(original, settings.fixes);
+    var rep = parseRepeat(fixed);
+    var t1 = blankSpans(fixed, rep.spans);
+    var pri = parsePriority(t1);
+    var t2 = blankSpans(t1, pri.spans);
+    var per = parsePerson(t2.replace(/^\s+/, function (m) { return m; }), settings.people);
+    var t3 = per.keepTitle ? t2 : blankSpans(t2, per.spans);
+    var w = parseWhen(t3, now, opts);
+    var title = cleanTitle(t3, w.spans) || fixed;
+    var cat = categorize(fixed, settings.keywords);
     if (!cat.company && cat.department && settings.defaultWorkCompany) cat.company = settings.defaultWorkCompany;
+    var due = w.due ? w.due.getTime() : null;
+    if (rep.repeat && !due) due = firstDue(rep.repeat, now, opts);
+    else if (rep.repeat && due && rep.repeat.freq === 'weekly' && rep.repeat.days.length) {
+      var dd = new Date(due), g = 0;
+      while (rep.repeat.days.indexOf(dd.getDay()) < 0 && g++ < 7) dd.setDate(dd.getDate() + 1);
+      due = dd.getTime();
+    }
     return {
-      title: title,
-      due: w.due ? w.due.getTime() : null,
-      hasTime: w.hasTime,
-      company: cat.company,
-      department: cat.department,
-      notes: '',
-      original: String(text).trim()
+      title: title, due: due, hasTime: w.hasTime, company: cat.company, department: cat.department,
+      notes: '', original: original, priority: pri.priority, repeat: rep.repeat, person: per.person, subtasks: []
     };
   }
 
@@ -326,55 +475,109 @@
     return sign + pad(Math.floor(o / 60)) + ':' + pad(o % 60);
   }
 
-  function geminiBody(text, mode, now, settings) {
+  // Builds the instruction text. mode: 'voice' (audio attached), 'text', 'chat'.
+  function geminiPrompt(input, mode, now, settings, openTasks) {
     settings = settings || {};
     var kw = settings.keywords || DEFAULT_KEYWORDS;
     var hints = [];
-    COMPANIES.forEach(function (c) { var l = (kw.companies[c] || []).slice(0, 25); if (l.length) hints.push(c + ': ' + l.join(', ')); });
-    DEPTS.forEach(function (d) { var l = (kw.departments[d] || []).slice(0, 25); if (l.length) hints.push(d + ': ' + l.join(', ')); });
+    COMPANIES.forEach(function (c) { var l = (kw.companies[c] || []).slice(0, 30); if (l.length) hints.push(c + ': ' + l.join(', ')); });
+    DEPTS.forEach(function (d) { var l = (kw.departments[d] || []).slice(0, 30); if (l.length) hints.push(d + ': ' + l.join(', ')); });
+    var vocab = ['OrderQ', 'ScreenQ', 'eSrijana'];
+    (settings.fixes || DEFAULT_FIXES).forEach(function (f) { if (vocab.indexOf(f.to) < 0) vocab.push(f.to); });
+    (settings.people || []).forEach(function (p) { if (p.name) vocab.push(p.name); });
+    Object.keys(kw.companies || {}).forEach(function (c) { (kw.companies[c] || []).forEach(function (w) { if (/[A-Z]/.test(w) || w.length > 3) vocab.push(w); }); });
     var days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    var prompt = [
-      'You turn a person\'s spoken notes or pasted chat messages into a clean to-do list.',
-      'Current local date and time: ' + days[now.getDay()] + ' ' + localIso(now) + ' (UTC' + tzOffset(now) + ').',
-      'Companies: OrderQ, ScreenQ, eSrijana (work) and Personal (private life).',
-      'Departments, only for work companies: ' + DEPTS.join(', ') + '.',
+    var tasksCtx = (openTasks || []).slice(0, 120).map(function (t) {
+      return { id: t.id, title: t.title, due: t.due ? localIso(new Date(t.due)) : null, company: t.company || null, person: t.person || null, done: !!t.done };
+    });
+    var lines = [
+      'You are the assistant inside a personal to-do app used by a project manager in Nepal. Speech may be Nepali-accented English, Nepali, or a mix; always write task titles in clear English.',
+      'Current local date and time: ' + days[now.getDay()] + ' ' + localIso(now) + ' (UTC' + tzOffset(now) + '). Numeric dates are day/month. Weekend days: ' + (settings.weekend || [6]).map(function (d) { return days[d]; }).join(', ') + '.',
+      'Companies: OrderQ, ScreenQ, eSrijana (work) and Personal. Departments for work tasks only: ' + DEPTS.join(', ') + '.',
+      'Important words and names (spell exactly like this; e.g. "screen cube"/"screen queue" means ScreenQ, "order queue" means OrderQ): ' + vocab.slice(0, 120).join(', ') + '.',
       'Keyword hints (category: words):', hints.join('\n'),
+      ''
+    ];
+    if (mode === 'chat') {
+      lines.push('The input is a WhatsApp chat. Extract only real action items someone asked for or committed to. Skip greetings, chit-chat and things already done. Put the sender in notes like "From Ram (WhatsApp)". action must be "add".');
+    } else {
+      lines.push((mode === 'voice' ? 'The attached audio is the user speaking. First transcribe it accurately (fix the important words above).' : 'The input is typed text.') +
+        ' Decide what the user wants:',
+        '- "add": create one or more new tasks (split separate tasks; never invent tasks).',
+        '- "edit": change existing tasks, e.g. "move the Taaza report to Monday", "mark the invoice task done", "delete the gym task". Match tasks from the list below by meaning.',
+        '- "ask": a question about their tasks, e.g. "what is due for ScreenQ this week?". Answer briefly and list matching task ids.');
+    }
+    lines.push(
+      'Task fields: title (short imperative, no date/time/priority/repeat words), company (or null if unclear), department (work only, else null), due ("YYYY-MM-DDTHH:MM" local, or null), has_time (true if a time of day was said), notes, priority (1 if urgent/important/ASAP else 0), repeat (null or {"freq":"daily"|"workdays"|"weekly"|"monthly"|"yearly","interval":1,"days":[0-6 weekday numbers, Sunday=0]}), person (who the task is delegated to, e.g. "ask Nischal to fix checkout" -> person "Nischal", title "Fix checkout"; else null), subtasks (array of short strings if the user listed steps, else []).',
+      'If a date is given without a time use ' + (settings.defaultTime || '09:00') + '. A repeating task without a date starts at its next occurrence.',
+      'Edit fields: id plus only the fields that change, from: title, due, has_time, done (true), delete (true), priority, person, company, department, notes, repeat.',
+      'Respond with JSON only: {"transcript":"","action":"add","tasks":[],"edits":[],"answer":"","answer_ids":[]}',
       '',
-      mode === 'chat'
-        ? 'The input is a WhatsApp chat. Extract only real action items that someone asked for or committed to. Skip greetings, chit-chat, questions that are not requests and things already done. Put the sender name in notes like "From Ram (WhatsApp)".'
-        : 'The input is dictated or typed notes. It may contain one or several tasks. Split separate tasks. Do not invent tasks.',
-      'For each task return: title (short, imperative, no date/time words, keep names), company (one of the four, or null if truly unclear), department (one of the departments for work tasks, null for Personal), due (local "YYYY-MM-DDTHH:MM" or null if no date/time was mentioned), has_time (true if a time of day was given), notes (string, may be empty).',
-      'If a date is given without a time, use ' + (settings.defaultTime || '09:00') + '. Interpret relative dates from the current date. Numeric dates are day/month.',
-      'Respond with JSON only: {"tasks":[{"title":"","company":null,"department":null,"due":null,"has_time":false,"notes":""}]}',
-      '',
-      'INPUT:', String(text)
-    ].join('\n');
+      'EXISTING OPEN TASKS: ' + JSON.stringify(tasksCtx)
+    );
+    if (mode !== 'voice') lines.push('', 'INPUT:', String(input));
+    return lines.join('\n');
+  }
+
+  function geminiBody(text, mode, now, settings, openTasks) {
     return {
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      contents: [{ role: 'user', parts: [{ text: geminiPrompt(text, mode, now, settings, openTasks) }] }],
       generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
     };
   }
 
-  function parseGemini(raw, now) {
+  function isoToMs(v, defH, defM) {
+    if (!v) return null;
+    var m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(v));
+    if (!m) return null;
+    return new Date(+m[1], +m[2] - 1, +m[3], m[4] ? +m[4] : defH, m[5] ? +m[5] : defM).getTime();
+  }
+  function normRepeat(r) {
+    if (!r || typeof r !== 'object') return null;
+    var f = ['daily', 'workdays', 'weekly', 'monthly', 'yearly'].indexOf(r.freq) >= 0 ? r.freq : null;
+    if (!f) return null;
+    return { freq: f, interval: Math.max(1, parseInt(r.interval, 10) || 1), days: Array.isArray(r.days) ? r.days.filter(function (d) { return d >= 0 && d <= 6; }) : [] };
+  }
+  function normTask(t, opts) {
+    var company = COMPANIES.indexOf(t.company) >= 0 ? t.company : null;
+    var dept = DEPTS.indexOf(t.department) >= 0 ? t.department : null;
+    if (company === 'Personal') dept = null;
+    else if (company && !dept) dept = 'Misc';
+    return {
+      title: String(t.title || '').trim(), due: isoToMs(t.due, opts.defaultHour, opts.defaultMinute), hasTime: !!t.has_time,
+      company: company, department: dept, notes: String(t.notes || ''), priority: t.priority ? 1 : 0,
+      repeat: normRepeat(t.repeat), person: t.person ? String(t.person) : null,
+      subtasks: Array.isArray(t.subtasks) ? t.subtasks.map(String).filter(Boolean) : [], selected: true
+    };
+  }
+
+  function parseGemini(raw, now, settings) {
     var data = typeof raw === 'string' ? JSON.parse(raw) : raw;
     var txt = data && data.candidates && data.candidates[0] && data.candidates[0].content &&
       data.candidates[0].content.parts && data.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('');
     if (!txt) throw new Error('Empty AI response');
     txt = txt.replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
     var obj = JSON.parse(txt);
-    var list = Array.isArray(obj) ? obj : (obj.tasks || []);
-    return list.map(function (t) {
-      var due = null;
-      if (t.due) {
-        var m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(t.due));
-        if (m) due = new Date(+m[1], +m[2] - 1, +m[3], m[4] ? +m[4] : 9, m[5] ? +m[5] : 0).getTime();
-      }
-      var company = COMPANIES.indexOf(t.company) >= 0 ? t.company : null;
-      var dept = DEPTS.indexOf(t.department) >= 0 ? t.department : null;
-      if (company === 'Personal') dept = null;
-      else if (company && !dept) dept = 'Misc';
-      return { title: String(t.title || '').trim(), due: due, hasTime: !!t.has_time, company: company, department: dept, notes: String(t.notes || ''), selected: true };
-    }).filter(function (t) { return t.title; });
+    if (Array.isArray(obj)) obj = { action: 'add', tasks: obj };
+    var opts = timeOpts(settings);
+    var tasks = (obj.tasks || []).map(function (t) { return normTask(t, opts); }).filter(function (t) { return t.title; });
+    tasks.forEach(function (t) { if (t.repeat && !t.due) t.due = firstDue(t.repeat, now || new Date(), opts); });
+    var edits = (obj.edits || []).filter(function (e) { return e && e.id; }).map(function (e) {
+      var out = { id: String(e.id) };
+      if (e.title) out.title = String(e.title);
+      if ('due' in e) { out.due = isoToMs(e.due, opts.defaultHour, opts.defaultMinute); out.hasTime = !!e.has_time; }
+      if (e.done) out.done = true;
+      if (e.delete) out.delete = true;
+      if ('priority' in e) out.priority = e.priority ? 1 : 0;
+      if ('person' in e) out.person = e.person || null;
+      if (e.company && COMPANIES.indexOf(e.company) >= 0) out.company = e.company;
+      if (e.department && DEPTS.indexOf(e.department) >= 0) out.department = e.department;
+      if (e.notes) out.notes = String(e.notes);
+      if ('repeat' in e) out.repeat = normRepeat(e.repeat);
+      return out;
+    });
+    var action = ['add', 'edit', 'ask'].indexOf(obj.action) >= 0 ? obj.action : (edits.length ? 'edit' : 'add');
+    return { action: action, tasks: tasks, edits: edits, answer: String(obj.answer || ''), answerIds: (obj.answer_ids || []).map(String), transcript: String(obj.transcript || '') };
   }
 
   function pickModel(raw) {
@@ -394,7 +597,9 @@
     COMPANIES: COMPANIES, WORK: WORK, DEPTS: DEPTS, DEFAULT_KEYWORDS: DEFAULT_KEYWORDS,
     parseWhen: parseWhen, cleanTitle: cleanTitle, categorize: categorize, splitTasks: splitTasks,
     parseTask: parseTask, parseInput: parseInput, isChat: isChat, extractFromChat: extractFromChat,
-    geminiBody: geminiBody, parseGemini: parseGemini, pickModel: pickModel, localIso: localIso
+    geminiBody: geminiBody, geminiPrompt: geminiPrompt, parseGemini: parseGemini, pickModel: pickModel, localIso: localIso,
+    applyFixes: applyFixes, DEFAULT_FIXES: DEFAULT_FIXES, parseRepeat: parseRepeat, nextDue: nextDue, repeatLabel: repeatLabel,
+    parsePriority: parsePriority, parsePerson: parsePerson
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Parser = api;
