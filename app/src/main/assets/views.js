@@ -340,7 +340,7 @@
       (canN ? '' : row('Notifications are off', 'Reminders can\'t appear until you allow them', '<button class="btn small violet" data-act="allowNotify">Allow</button>')) +
       (exact ? '' : row('Exact reminder times', 'Allow “Alarms & reminders” so reminders ring on time', '<button class="btn small violet" data-act="exactAlarms">Allow</button>')) +
       row('Test a reminder', 'Rings in 10 seconds', '<button class="btn small line" data-act="testReminder">Test</button>') + '</div>';
-    var dev = '<div class="sec rise"><h3>Devices</h3>' + row(esc(s.deviceName || 'This device'), 'Wi-Fi sync between your phone, tablet and laptop arrives in the next update', status('warn', 'Soon')) + '</div>';
+    var dev = O.renderDevices ? O.renderDevices() : '';
     var app = '<div class="sec rise"><h3>App</h3>' +
       row('Appearance', '', '<span class="seg">' + ['light', 'dark', 'auto'].map(function (k) { return '<button class="' + (s.theme === k ? 'on' : '') + '" data-act="theme" data-k="' + k + '">' + k.charAt(0).toUpperCase() + k.slice(1) + '</button>'; }).join('') + '</span>') +
       row('Daily backup', last ? 'Last: ' + esc(last) + ' · saved in Downloads/Orbit' : 'Saved in Downloads/Orbit, keys left out', sw(s.autoBackup, 'toggle', ' data-key="autoBackup"')) +

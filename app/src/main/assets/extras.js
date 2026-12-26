@@ -34,7 +34,7 @@
     // A long spoken note with no line breaks reads better split into short paragraphs.
     if (body.indexOf('\n') < 0 && body.length > 220) {
       var sents = body.match(/[^.!?…]+(?:[.!?…]+|$)/g) || [body], paras = [], cur = '';
-      sents.forEach(function (x) { cur += x; if (cur.length > 160) { paras.push(cur.trim()); cur = ''; } });
+      sents.forEach(function (x) { cur += x; if (cur.length > 110) { paras.push(cur.trim()); cur = ''; } });
       if (cur.trim()) paras.push(cur.trim());
       body = paras.join('\n');
     }

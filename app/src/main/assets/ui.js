@@ -53,6 +53,7 @@
     if (dq && O.ui.dictFocus) { dq.focus(); dq.setSelectionRange(dq.value.length, dq.value.length); }
   };
   function syncChip() {
+    if (O.syncChipHtml) return O.syncChipHtml();
     var on = O.online();
     return '<span class="syncchip" title="' + (on ? 'Online' : 'Offline') + '"><i class="' + (on ? '' : 'off') + '"></i>' + (on ? 'Online' : 'Offline') + '</span>';
   }
