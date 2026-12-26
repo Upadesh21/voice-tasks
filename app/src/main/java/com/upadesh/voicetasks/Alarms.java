@@ -13,59 +13,49 @@ import org.json.JSONObject;
 import java.util.HashSet;
 import java.util.Set;
 
-/** Schedules one alarm per open task that has a due time and reminders on. */
+/** One reminder per open task that has a time: at (time − "remind before" minutes), or at the time itself if that has already passed. */
 public final class Alarms {
     private Alarms() { }
+
+    static int[] parseHm(String s, int defH, int defM) {
+        try {
+            String[] p = String.valueOf(s).split(":");
+            int h = Integer.parseInt(p[0].trim()), m = Integer.parseInt(p[1].trim());
+            if (h >= 0 && h < 24 && m >= 0 && m < 60) return new int[]{ h, m };
+        } catch (Exception ignored) { }
+        return new int[]{ defH, defM };
+    }
+
+    static boolean hasTime(JSONObject t) {
+        return t.has("hasTime") ? t.optBoolean("hasTime", false) : t.optLong("due", 0) > 0;
+    }
 
     static boolean shouldRemind(JSONObject t) {
         return t != null
                 && !t.optBoolean("done", false)
+                && !t.optBoolean("deleted", false)
                 && t.optBoolean("remind", true)
+                && hasTime(t)
                 && t.optLong("due", 0) > System.currentTimeMillis();
     }
 
-    private static PendingIntent pending(Context c, String id, String title, int flags) {
+    /** When the reminder should ring for this task. */
+    static long whenFor(JSONObject t, int defaultBefore) {
+        long due = t.optLong("due", 0);
+        int before = t.has("early") && !t.isNull("early") ? t.optInt("early", defaultBefore) : defaultBefore;
+        long when = due - Math.max(0, before) * 60000L;
+        return when > System.currentTimeMillis() + 5000 ? when : due;
+    }
+
+    private static PendingIntent pending(Context c, String id, int flags) {
         Intent i = new Intent(c, ReminderReceiver.class);
         i.setAction(ReminderReceiver.ACTION_FIRE);
-        i.setData(Uri.parse("voicetasks://task/" + Uri.encode(id)));
+        i.setData(Uri.parse("orbit://task/" + Uri.encode(id)));
         i.putExtra("id", id);
-        i.putExtra("title", title);
         return PendingIntent.getBroadcast(c, id.hashCode(), i, flags | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    public static void schedule(Context c, String id, String title, long when) {
-        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
-        if (am == null) return;
-        PendingIntent p = pending(c, id, title, PendingIntent.FLAG_UPDATE_CURRENT);
-        try {
-            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, p);
-            } else {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, p);
-            }
-        } catch (SecurityException e) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, p);
-        }
-    }
-
-    public static void cancel(Context c, String id) {
-        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
-        PendingIntent p = pending(c, id, "", PendingIntent.FLAG_NO_CREATE);
-        if (p != null) {
-            if (am != null) am.cancel(p);
-            p.cancel();
-        }
-    }
-
-    private static PendingIntent earlyPending(Context c, String id, int flags) {
-        Intent i = new Intent(c, ReminderReceiver.class);
-        i.setAction(ReminderReceiver.ACTION_EARLY);
-        i.setData(Uri.parse("voicetasks://early/" + Uri.encode(id)));
-        i.putExtra("id", id);
-        return PendingIntent.getBroadcast(c, (id + "#early").hashCode(), i, flags | PendingIntent.FLAG_IMMUTABLE);
-    }
-
-    private static void setAlarm(AlarmManager am, long when, PendingIntent p) {
+    static void setAlarm(AlarmManager am, long when, PendingIntent p) {
         try {
             if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, p);
             else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, p);
@@ -74,34 +64,35 @@ public final class Alarms {
         }
     }
 
-    static void syncEarly(Context c, JSONObject t, int defaultEarly) {
-        String id = t.optString("id", "");
-        if (id.isEmpty()) return;
+    public static void schedule(Context c, String id, long when) {
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
-        int early = t.has("early") && !t.isNull("early") ? t.optInt("early", 0) : defaultEarly;
-        long when = t.optLong("due", 0) - early * 60L * 1000L;
-        if (shouldRemind(t) && early > 0 && when > System.currentTimeMillis()) setAlarm(am, when, earlyPending(c, id, PendingIntent.FLAG_UPDATE_CURRENT));
-        else cancelEarly(c, id);
+        setAlarm(am, when, pending(c, id, PendingIntent.FLAG_UPDATE_CURRENT));
     }
 
-    static void cancelEarly(Context c, String id) {
+    public static void cancel(Context c, String id) {
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
-        PendingIntent p = earlyPending(c, id, PendingIntent.FLAG_NO_CREATE);
+        PendingIntent p = pending(c, id, PendingIntent.FLAG_NO_CREATE);
         if (p != null) { if (am != null) am.cancel(p); p.cancel(); }
+        // Older versions also scheduled a separate "early" alarm; clear it if it's still around.
+        Intent i = new Intent(c, ReminderReceiver.class);
+        i.setAction("com.upadesh.voicetasks.EARLY");
+        i.setData(Uri.parse("voicetasks://early/" + Uri.encode(id)));
+        PendingIntent e = PendingIntent.getBroadcast(c, (id + "#early").hashCode(), i, PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+        if (e != null) { if (am != null) am.cancel(e); e.cancel(); }
     }
 
-    private static int defaultEarly(String json) {
+    static int defaultBefore(String json) {
         try {
             JSONObject s = new JSONObject(json).optJSONObject("settings");
-            return s == null ? 0 : s.optInt("defaultEarly", 0);
-        } catch (Exception e) { return 0; }
+            return s == null ? 15 : s.optInt("defaultEarly", 15);
+        } catch (Exception e) { return 15; }
     }
 
     public static void sync(Context c, String oldJson, String newJson) {
         JSONArray oldTasks = Store.tasks(oldJson);
         JSONArray newTasks = Store.tasks(newJson);
-        int early = defaultEarly(newJson);
+        int before = defaultBefore(newJson);
         Set<String> ids = new HashSet<>();
         for (int i = 0; i < newTasks.length(); i++) {
             JSONObject t = newTasks.optJSONObject(i);
@@ -109,23 +100,18 @@ public final class Alarms {
             String id = t.optString("id", "");
             if (id.isEmpty()) continue;
             ids.add(id);
-            if (shouldRemind(t)) schedule(c, id, t.optString("title", "Task"), t.optLong("due"));
+            if (shouldRemind(t)) schedule(c, id, whenFor(t, before));
             else cancel(c, id);
-            syncEarly(c, t, early);
         }
         for (int i = 0; i < oldTasks.length(); i++) {
             JSONObject t = oldTasks.optJSONObject(i);
             if (t == null) continue;
             String id = t.optString("id", "");
-            if (!id.isEmpty() && !ids.contains(id)) { cancel(c, id); cancelEarly(c, id); }
+            if (!id.isEmpty() && !ids.contains(id)) cancel(c, id);
         }
     }
 
-    public static void rescheduleAll(Context c) {
-        sync(c, "", Store.read(c));
-    }
+    public static void rescheduleAll(Context c) { sync(c, "", Store.read(c)); }
 
-    public static void scheduleTest(Context c, long when) {
-        schedule(c, "__test__", "Test reminder — it works!", when);
-    }
+    public static void scheduleTest(Context c, long when) { schedule(c, "__test__", when); }
 }

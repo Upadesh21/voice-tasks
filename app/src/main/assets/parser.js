@@ -1,10 +1,37 @@
-/* Voice Tasks — offline parsing: dates, categories, task splitting, WhatsApp extraction, Gemini helpers. */
+/* Orbit — offline parsing: dates, categories, task splitting, WhatsApp extraction, Gemini helpers. */
 (function (root) {
   'use strict';
 
-  var COMPANIES = ['OrderQ', 'ScreenQ', 'eSrijana', 'Personal'];
-  var WORK = ['OrderQ', 'ScreenQ', 'eSrijana'];
-  var DEPTS = ['Mobile App', 'Web', 'Design/UI-UX', 'Marketing', 'Support', 'Onboarding', 'Business & Admin', 'Misc'];
+  var WORK_SUBS = ['Mobile App', 'Web', 'Design/UI-UX', 'Marketing', 'Support', 'Onboarding', 'Business & Admin', 'Misc'];
+  var PERSONAL_SUBS = ['Home', 'Family', 'Health', 'Errands', 'Finance'];
+  var DEFAULT_AREAS = [
+    { name: 'OrderQ', color: '#E07A2F', subs: WORK_SUBS.slice(), personal: false },
+    { name: 'ScreenQ', color: '#1F8FA8', subs: WORK_SUBS.slice(), personal: false },
+    { name: 'eSrijana', color: '#7C5CE0', subs: WORK_SUBS.slice(), personal: false },
+    { name: 'Personal', color: '#2F9460', subs: PERSONAL_SUBS.slice(), personal: true }
+  ];
+  var AREAS, COMPANIES, WORK, DEPTS;
+  // Areas (companies) and their subcategories are editable in Settings; everything below reads them from here.
+  function setAreas(list) {
+    var ok = Array.isArray(list) && list.filter(function (a) { return a && a.name; }).length ? list.filter(function (a) { return a && a.name; }) : DEFAULT_AREAS;
+    AREAS = ok.map(function (a) { return { name: String(a.name), color: a.color || '#8A857B', subs: (a.subs || []).map(String).filter(Boolean), personal: !!a.personal }; });
+    COMPANIES = AREAS.map(function (a) { return a.name; });
+    WORK = AREAS.filter(function (a) { return !a.personal; }).map(function (a) { return a.name; });
+    DEPTS = [];
+    AREAS.forEach(function (a) { a.subs.forEach(function (x) { if (DEPTS.indexOf(x) < 0) DEPTS.push(x); }); });
+    if (api) { api.COMPANIES = COMPANIES; api.WORK = WORK; api.DEPTS = DEPTS; api.AREAS = AREAS; }
+  }
+  function areaOf(name) { for (var i = 0; i < AREAS.length; i++) if (AREAS[i].name === name) return AREAS[i]; return null; }
+  function subsOf(company) { var a = areaOf(company); return a ? a.subs : DEPTS; }
+  function isPersonal(company) { var a = areaOf(company); return !!(a && a.personal); }
+  // Keeps a subcategory only if it belongs to the chosen area.
+  function fitSub(company, dept) {
+    if (!company) return dept && DEPTS.indexOf(dept) >= 0 ? dept : null;
+    var subs = subsOf(company);
+    if (dept && subs.indexOf(dept) >= 0) return dept;
+    return subs.indexOf('Misc') >= 0 ? 'Misc' : null;
+  }
+  var api = null;
 
   var DEFAULT_KEYWORDS = {
     companies: {
@@ -21,7 +48,12 @@
       'Support': ['support', 'ticket', 'issue', 'bug', 'complaint', 'troubleshoot', 'not working', 'error', 'problem', 'refund', 'customer called', 'client called', 'fix', 'down', 'outage'],
       'Onboarding': ['onboard', 'onboarding', 'setup', 'set up', 'install', 'installation', 'training', 'train', 'demo', 'new client', 'new restaurant', 'go live', 'golive', 'menu import', 'import menu', 'configure', 'configuration', 'activation', 'activate'],
       'Business & Admin': ['invoice', 'payment', 'payroll', 'salary', 'contract', 'agreement', 'meeting', 'accounts', 'accounting', 'tax', 'vat', 'pan', 'budget', 'report', 'hr', 'hire', 'hiring', 'interview', 'leave', 'purchase', 'quotation', 'quote', 'proposal', 'pricing', 'legal', 'bank', 'expense', 'office'],
-      'Misc': []
+      'Misc': [],
+      'Home': ['home', 'house', 'flat', 'apartment', 'repair', 'plumber', 'electrician', 'cleaning', 'laundry', 'kitchen', 'furniture', 'garden'],
+      'Family': ['mom', 'mum', 'mother', 'dad', 'father', 'family', 'wife', 'husband', 'son', 'daughter', 'brother', 'sister', 'uncle', 'aunt', 'birthday', 'anniversary', 'call home'],
+      'Health': ['gym', 'doctor', 'dentist', 'medicine', 'hospital', 'checkup', 'workout', 'exercise', 'run', 'yoga', 'pharmacy', 'clinic'],
+      'Errands': ['grocery', 'groceries', 'shopping', 'buy', 'pick up', 'pickup', 'drop off', 'post office', 'courier', 'haircut', 'market'],
+      'Finance': ['bill', 'internet bill', 'electricity bill', 'water bill', 'rent', 'bank', 'insurance', 'tax', 'loan', 'emi', 'pay', 'payment', 'credit card']
     }
   };
 
@@ -126,6 +158,9 @@
       }) ||
       take(/\b(next|this|coming|on|by)\s+(sun|mon|tues?|wed|thu|thurs?|fri|sat)\b/, function (m) {
         day = nextWeekday(WD_SHORT[m[2]], m[1]);
+      }) ||
+      take(/\b()(sun|mon|tues?|wed|thu|thurs?|fri|sat)\b(?=\s+(?:at\s+|by\s+)?\d|\s*[!.]*\s*$)/, function (m) {
+        day = nextWeekday(WD_SHORT[m[2]], '');
       });
     }
 
@@ -221,12 +256,28 @@
     order.forEach(function (k) { if ((scores[k] || 0) > bv) { bv = scores[k]; bk = k; } });
     return bk;
   }
+  function mergedKw(kw) {
+    kw = kw || {};
+    var out = { companies: {}, departments: {} };
+    ['companies', 'departments'].forEach(function (g) {
+      var src = kw[g] || {}, def = DEFAULT_KEYWORDS[g];
+      Object.keys(def).forEach(function (k) { out[g][k] = src[k] || def[k]; });
+      Object.keys(src).forEach(function (k) { out[g][k] = src[k]; });
+    });
+    return out;
+  }
   function categorize(text, kw) {
-    kw = kw || DEFAULT_KEYWORDS;
-    var company = best(scoreMap(text, kw.companies || {}), COMPANIES);
-    var dept = best(scoreMap(text, kw.departments || {}), DEPTS);
-    if (company === 'Personal') dept = null;
-    else if (company && !dept) dept = 'Misc';
+    kw = mergedKw(kw);
+    var company = best(scoreMap(text, kw.companies), COMPANIES);
+    var subs = company ? subsOf(company) : DEPTS.filter(function (d) { return PERSONAL_SUBS.indexOf(d) < 0; });
+    var dept = best(scoreMap(text, kw.departments), subs);
+    // A personal-only word (bill, gym…) with no work signal means Personal.
+    if (!company) {
+      var pd = best(scoreMap(text, kw.departments), PERSONAL_SUBS);
+      var pa = AREAS.filter(function (a) { return a.personal; })[0];
+      if (pd && !dept && pa && pa.subs.indexOf(pd) >= 0) { company = pa.name; dept = pd; }
+    }
+    if (company) dept = isPersonal(company) && !dept ? null : fitSub(company, dept);
     return { company: company, department: dept };
   }
 
@@ -393,10 +444,15 @@
       var tok = m[2], start = m.index + m[1].length, end = start + tok.length, kind = null;
       if (tok.charAt(0) === '#') {
         var k = tok.slice(1).toLowerCase().replace(/[^a-z0-9]/g, '');
-        if (CO_ALIAS[k]) { out.company = CO_ALIAS[k]; kind = 'co'; }
-        else if (DEPT_ALIAS[k]) { out.department = DEPT_ALIAS[k]; kind = 'dept'; }
+        var hit = null;
+        for (var i = 0; i < COMPANIES.length; i++) if (COMPANIES[i].toLowerCase().replace(/[^a-z0-9]/g, '') === k) hit = COMPANIES[i];
+        if (hit) { out.company = hit; kind = 'co'; }
+        else if (CO_ALIAS[k] && COMPANIES.indexOf(CO_ALIAS[k]) >= 0) { out.company = CO_ALIAS[k]; kind = 'co'; }
         else {
-          for (var i = 0; i < COMPANIES.length; i++) if (COMPANIES[i].toLowerCase() === k) { out.company = COMPANIES[i]; kind = 'co'; }
+          var dhit = null;
+          for (var j = 0; j < DEPTS.length; j++) if (DEPTS[j].toLowerCase().replace(/[^a-z0-9]/g, '') === k) dhit = DEPTS[j];
+          if (!dhit && DEPT_ALIAS[k] && DEPTS.indexOf(DEPT_ALIAS[k]) >= 0) dhit = DEPT_ALIAS[k];
+          if (dhit) { out.department = dhit; kind = 'dept'; }
         }
       } else if (tok.charAt(0) === '@') {
         var n = tok.slice(1), known = names.filter(function (x) { return x.toLowerCase() === n.toLowerCase(); })[0];
@@ -405,7 +461,7 @@
       } else { out.priority = 1; kind = 'urgent'; }
       if (kind) { out.spans.push([start, end]); out.tokens.push({ start: start, end: end, kind: kind }); }
     }
-    if (out.company === 'Personal') out.department = null;
+    if (out.company && out.department && subsOf(out.company).indexOf(out.department) < 0) out.department = null;
     return out;
   }
   var COMMAND_RE = /\b(move|moved|change|reschedule|postpone|push|shift|mark|marked|delete|remove|cancel|rename|done with|finished|completed?|what|which|how many|show me|list|anything|do i have|is there|when is|due for)\b/i;
@@ -428,8 +484,14 @@
     var w = parseWhen(t3, now, opts);
     var title = cleanTitle(t3, w.spans) || fixed;
     var cat = categorize(fixed, settings.keywords);
-    if (sc.company) { cat.company = sc.company; if (sc.company === 'Personal') cat.department = null; else if (!sc.department && !cat.department) cat.department = 'Misc'; }
-    if (sc.department) { cat.department = sc.department; if (!cat.company || cat.company === 'Personal') cat.company = sc.company || settings.defaultWorkCompany || cat.company; }
+    if (sc.company) { cat.company = sc.company; cat.department = isPersonal(sc.company) && !sc.department ? (cat.department && subsOf(sc.company).indexOf(cat.department) >= 0 ? cat.department : null) : fitSub(sc.company, sc.department || cat.department); }
+    else if (sc.department) {
+      cat.department = sc.department;
+      if (!cat.company || subsOf(cat.company).indexOf(sc.department) < 0) {
+        var owner = AREAS.filter(function (a) { return a.subs.indexOf(sc.department) >= 0; })[0];
+        cat.company = settings.defaultWorkCompany && subsOf(settings.defaultWorkCompany).indexOf(sc.department) >= 0 ? settings.defaultWorkCompany : (owner ? owner.name : cat.company);
+      }
+    }
     if (!cat.company && cat.department && settings.defaultWorkCompany) cat.company = settings.defaultWorkCompany;
     var due = w.due ? w.due.getTime() : null;
     if (rep.repeat && !due) due = firstDue(rep.repeat, now, opts);
@@ -594,49 +656,75 @@
     return sign + pad(Math.floor(o / 60)) + ':' + pad(o % 60);
   }
 
-  // Builds the instruction text. mode: 'voice' (audio attached), 'text', 'chat'.
+  function vocabulary(settings) {
+    var kw = mergedKw(settings.keywords), vocab = [];
+    function add(w) { w = String(w || '').trim(); if (w && vocab.indexOf(w) < 0) vocab.push(w); }
+    COMPANIES.forEach(add);
+    (settings.fixes || DEFAULT_FIXES).forEach(function (f) { add(f.to); });
+    (settings.people || []).forEach(function (p) { add(p.name); });
+    (settings.contextTerms || []).forEach(add);
+    Object.keys(kw.companies).forEach(function (c) { (kw.companies[c] || []).forEach(function (w) { if (/[A-Z]/.test(w)) add(w); }); });
+    return vocab;
+  }
+  // Short hint for speech-to-text (Whisper accepts ~200 words): names that are easy to mishear.
+  function speechHint(settings) {
+    return vocabulary(settings || {}).slice(0, 60).join(', ');
+  }
+
+  // Builds the instruction text. mode: 'voice' (audio attached), 'text', 'dump' (long free talk), 'share' (a shared message), 'chat'.
   function geminiPrompt(input, mode, now, settings, openTasks) {
     settings = settings || {};
-    var kw = settings.keywords || DEFAULT_KEYWORDS;
+    var kw = mergedKw(settings.keywords);
     var hints = [];
-    COMPANIES.forEach(function (c) { var l = (kw.companies[c] || []).slice(0, 30); if (l.length) hints.push(c + ': ' + l.join(', ')); });
-    DEPTS.forEach(function (d) { var l = (kw.departments[d] || []).slice(0, 30); if (l.length) hints.push(d + ': ' + l.join(', ')); });
-    var vocab = ['OrderQ', 'ScreenQ', 'eSrijana'];
-    (settings.fixes || DEFAULT_FIXES).forEach(function (f) { if (vocab.indexOf(f.to) < 0) vocab.push(f.to); });
-    (settings.people || []).forEach(function (p) { if (p.name) vocab.push(p.name); });
-    Object.keys(kw.companies || {}).forEach(function (c) { (kw.companies[c] || []).forEach(function (w) { if (/[A-Z]/.test(w) || w.length > 3) vocab.push(w); }); });
+    COMPANIES.forEach(function (c) { var l = (kw.companies[c] || []).slice(0, 25); if (l.length) hints.push(c + ': ' + l.join(', ')); });
+    DEPTS.forEach(function (d) { var l = (kw.departments[d] || []).slice(0, 20); if (l.length) hints.push(d + ': ' + l.join(', ')); });
     var days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     var tasksCtx = (openTasks || []).slice(0, 80).map(function (t) {
-      return { id: t.id, title: t.title, due: t.due ? localIso(new Date(t.due)) : null, company: t.company || null, person: t.person || null, done: !!t.done };
+      return { id: t.id, title: t.title, due: t.due ? localIso(new Date(t.due)) : null, area: t.company || null, done: !!t.done };
     });
+    var areaLines = AREAS.map(function (a) { return '- ' + a.name + (a.personal ? ' (personal life)' : ' (work)') + ': ' + (a.subs.length ? a.subs.join(', ') : 'no subcategories'); });
     var lines = [
-      'You are the assistant inside a personal to-do app used by a project manager in Nepal. Speech may be Nepali-accented English, Nepali, or a mix; always write task titles in clear English.',
-      'Current local date and time: ' + days[now.getDay()] + ' ' + localIso(now) + ' (UTC' + tzOffset(now) + '). Numeric dates are day/month. Weekend days: ' + (settings.weekend || [6]).map(function (d) { return days[d]; }).join(', ') + '.',
-      'Companies: OrderQ, ScreenQ, eSrijana (work) and Personal. Departments for work tasks only: ' + DEPTS.join(', ') + '.',
-      'Important words and names (spell exactly like this; e.g. "screen cube"/"screen queue" means ScreenQ, "order queue" means OrderQ): ' + vocab.slice(0, 120).join(', ') + '.',
-      'Keyword hints (category: words):', hints.join('\n'),
-      ''
+      'You are the assistant inside "Orbit", a personal to-do app used by a project manager in Kathmandu, Nepal. Speech or text may be English with a Nepali accent, Nepali, or a Nepali-English mix. Always write task titles and notes in clear, natural English, even when the input is Nepali.',
+      'Current local date and time: ' + days[now.getDay()] + ' ' + localIso(now) + ' (UTC' + tzOffset(now) + '). Numeric dates are day/month.',
+      'Areas and their subcategories (use these exact names; "company" means area, "department" means subcategory):', areaLines.join('\n'),
+      'Words and names to spell exactly like this (e.g. "screen cube" or "screen queue" means ScreenQ, "order queue" means OrderQ): ' + vocabulary(settings).slice(0, 150).join(', ') + '.',
+      'Keyword hints (category: words):', hints.join('\n')
     ];
+    if (settings.context) lines.push('', 'ABOUT THE USER\'S WORK (use this to understand names, clients and where tasks belong):', String(settings.context).slice(0, 12000));
+    lines.push('');
     if (mode === 'chat') {
       lines.push('The input is a WhatsApp chat. Extract only real action items someone asked for or committed to. Skip greetings, chit-chat and things already done. Put the sender in notes like "From Ram (WhatsApp)". action must be "add".');
+    } else if (mode === 'share') {
+      lines.push('The input is a message the user shared into the app (often from WhatsApp, possibly in Nepali or Nepali-English, maybe with a sender name and time). Turn it into one well-written task (or a few if it clearly asks for several things). Title: short and specific. notes: one or two plain sentences summarising what is needed and who asked, e.g. "Ram asked for it to be fixed by tomorrow morning. A customer complained.". Translate Nepali to English. Set the due date from what the message says. Put "translated from Nepali" in "language_note" if you translated. action must be "add".');
     } else {
-      lines.push((mode === 'voice' ? 'The attached audio is the user speaking. First transcribe it accurately (fix the important words above).' : 'The input is typed text.') +
-        ' Decide what the user wants:',
+      var lead = mode === 'voice' ? 'The attached audio is the user speaking. First transcribe it accurately (fix the important words above), then' :
+        mode === 'dump' ? 'The input is a long "brain dump": the user talking freely for a minute or more. Split it into separate tasks. Anything that is not itself a task (background, preferences, details) goes into the notes of the task it relates to. Never invent tasks. action must be "add". Then' :
+        'The input is what the user typed or said. Then';
+      lines.push(lead + ' decide what the user wants:',
         '- "add": create one or more new tasks (split separate tasks; never invent tasks).',
         '- "edit": change existing tasks, e.g. "move the Taaza report to Monday", "mark the invoice task done", "delete the gym task". Match tasks from the list below by meaning.',
         '- "ask": a question about their tasks, e.g. "what is due for ScreenQ this week?". Answer briefly and list matching task ids.');
     }
     lines.push(
-      'Task fields: title (short imperative, no date/time/priority/repeat words), company (or null if unclear), department (work only, else null), due ("YYYY-MM-DDTHH:MM" local, or null), has_time (true if a time of day was said), notes, priority (1 if urgent/important/ASAP else 0), repeat (null or {"freq":"daily"|"workdays"|"weekly"|"monthly"|"yearly","interval":1,"days":[0-6 weekday numbers, Sunday=0]}), person (who the task is delegated to, e.g. "ask Nischal to fix checkout" -> person "Nischal", title "Fix checkout"; else null), subtasks (array of short strings if the user listed steps, else []).',
-      'If a date is given without a time use ' + (settings.defaultTime || '09:00') + '. A repeating task without a date starts at its next occurrence.',
+      'Task fields: title (short imperative, no date/time/priority/repeat words), company (area name or null if unclear), department (a subcategory of that area or null), due ("YYYY-MM-DDTHH:MM" local, or null), has_time (true if a time of day was said), notes (extra details, else ""), priority (1 if urgent/important/ASAP else 0), repeat (null or {"freq":"daily"|"workdays"|"weekly"|"monthly"|"yearly","interval":1,"days":[0-6 weekday numbers, Sunday=0]}), person (who the task is for or delegated to, e.g. "ask Nischal to fix checkout" -> person "Nischal", title "Ask Nischal to fix checkout"; else null), minutes (rough length in minutes if obvious, else null), duplicate_of (id of an EXISTING OPEN TASK that is clearly the same job, else null), confident (false if you are unsure what was meant or where it belongs).',
+      'If a date is given without a time use ' + (settings.defaultTime || '09:00') + '. "Tonight" means 20:00. A repeating task without a date starts at its next occurrence.',
       'Edit fields: id plus only the fields that change, from: title, due, has_time, done (true), delete (true), priority, person, company, department, notes, repeat.',
-      'Tokens like #OrderQ or #web set the company/department, @Name sets the person, and ! means urgent; remove them from titles.',
-      'Respond with JSON only: {"transcript":"","action":"add","tasks":[],"edits":[],"answer":"","answer_ids":[]}'
+      'Tokens like #OrderQ or #web set the area/subcategory, @Name sets the person, and ! means urgent; remove them from titles.',
+      'Respond with JSON only: {"transcript":"","action":"add","tasks":[],"edits":[],"answer":"","answer_ids":[],"language_note":""}'
     );
     if (tasksCtx.length) lines.push('', 'EXISTING OPEN TASKS: ' + JSON.stringify(tasksCtx));
-    else if (mode !== 'chat') lines.push('', 'No existing task list is attached; if the user clearly asks to edit or ask about tasks, return action "add" with no tasks and put "NEED_TASKS" in answer.');
     if (mode !== 'voice') lines.push('', 'INPUT:', String(input));
     return lines.join('\n');
+  }
+
+  // Evening wrap-up: a short, warm, factual paragraph.
+  function summaryPrompt(day, settings) {
+    return [
+      'Write the evening summary for a busy project manager\'s to-do app. 2 to 4 short sentences, plain friendly English, no greeting, no emojis, no lists, no markdown except **bold** around at most three task names.',
+      'Say what got done (group by area when it helps), what slipped (mention anything carried over more than once), and what is first tomorrow. Use only the facts below; never invent tasks.',
+      'Respond with JSON only: {"text":"..."}',
+      '', 'FACTS: ' + JSON.stringify(day)
+    ].join('\n');
   }
 
   function genConfig(settings) {
@@ -670,23 +758,37 @@
   function normTask(t, opts) {
     var company = COMPANIES.indexOf(t.company) >= 0 ? t.company : null;
     var dept = DEPTS.indexOf(t.department) >= 0 ? t.department : null;
-    if (company === 'Personal') dept = null;
-    else if (company && !dept) dept = 'Misc';
+    if (company) dept = isPersonal(company) && (!dept || subsOf(company).indexOf(dept) < 0) ? null : fitSub(company, dept);
+    else if (dept) { var owner = AREAS.filter(function (a) { return a.subs.indexOf(dept) >= 0 && !a.personal; })[0] || AREAS.filter(function (a) { return a.subs.indexOf(dept) >= 0; })[0]; if (owner && owner.personal) company = owner.name; }
+    var mins = parseInt(t.minutes, 10);
     return {
       title: String(t.title || '').trim(), due: isoToMs(t.due, opts.defaultHour, opts.defaultMinute), hasTime: !!t.has_time,
-      company: company, department: dept, notes: String(t.notes || ''), priority: t.priority ? 1 : 0,
+      company: company, department: dept, notes: String(t.notes || '').trim(), priority: t.priority ? 1 : 0,
       repeat: normRepeat(t.repeat), person: t.person ? String(t.person) : null,
-      subtasks: Array.isArray(t.subtasks) ? t.subtasks.map(String).filter(Boolean) : [], selected: true
+      minutes: mins > 0 && mins <= 600 ? mins : null, duplicateOf: t.duplicate_of ? String(t.duplicate_of) : null,
+      confident: t.confident !== false, subtasks: [], selected: true
     };
   }
 
-  function parseGemini(raw, now, settings) {
+  function aiText(raw) {
     var data = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    var txt = data && data.candidates && data.candidates[0] && data.candidates[0].content &&
-      data.candidates[0].content.parts && data.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('');
+    var txt = '';
+    if (data && data.candidates) {
+      var c = data.candidates[0];
+      txt = c && c.content && c.content.parts ? c.content.parts.map(function (p) { return p.text || ''; }).join('') : '';
+    } else if (data && data.choices) {
+      txt = data.choices[0] && data.choices[0].message ? data.choices[0].message.content || '' : '';
+    }
     if (!txt) throw new Error('Empty AI response');
-    txt = txt.replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
-    var obj = JSON.parse(txt);
+    txt = txt.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, '').trim();
+    var a = txt.indexOf('{'), b = txt.lastIndexOf('}');
+    if (a > 0 && b > a && txt.charAt(0) !== '[') txt = txt.slice(a, b + 1);
+    return txt;
+  }
+
+  // Works for both Gemini and Groq (OpenAI-style) responses.
+  function parseGemini(raw, now, settings) {
+    var obj = JSON.parse(aiText(raw));
     if (Array.isArray(obj)) obj = { action: 'add', tasks: obj };
     var opts = timeOpts(settings);
     var tasks = (obj.tasks || []).map(function (t) { return normTask(t, opts); }).filter(function (t) { return t.title; });
@@ -706,7 +808,23 @@
       return out;
     });
     var action = ['add', 'edit', 'ask'].indexOf(obj.action) >= 0 ? obj.action : (edits.length ? 'edit' : 'add');
-    return { action: action, tasks: tasks, edits: edits, answer: String(obj.answer || ''), answerIds: (obj.answer_ids || []).map(String), transcript: String(obj.transcript || '') };
+    return { action: action, tasks: tasks, edits: edits, answer: String(obj.answer || ''), answerIds: (obj.answer_ids || []).map(String), transcript: String(obj.transcript || ''), languageNote: String(obj.language_note || '') };
+  }
+  function parseSummary(raw) {
+    var obj = JSON.parse(aiText(raw));
+    return String(obj.text || '').trim();
+  }
+
+  // Groq text models in order of preference (picked from the live model list when available).
+  function rankGroq(raw) {
+    var data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    var ids = (data.data || []).map(function (m) { return m.id; }).filter(function (id) {
+      return id && !/whisper|tts|guard|orpheus|playai|vision|embed|compound|allam/i.test(id);
+    });
+    var pref = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.6-27b', 'meta-llama/llama-4-maverick-17b-128e-instruct'];
+    var out = pref.filter(function (p) { return ids.indexOf(p) >= 0; });
+    ids.forEach(function (id) { if (out.indexOf(id) < 0 && /gpt-oss|qwen|llama/i.test(id)) out.push(id); });
+    return out.slice(0, 4);
   }
 
   function pickModel(raw) {
@@ -744,14 +862,17 @@
     return out.slice(0, 6);
   }
 
-  var api = {
-    COMPANIES: COMPANIES, WORK: WORK, DEPTS: DEPTS, DEFAULT_KEYWORDS: DEFAULT_KEYWORDS,
+  api = {
+    COMPANIES: COMPANIES, WORK: WORK, DEPTS: DEPTS, AREAS: AREAS, DEFAULT_AREAS: DEFAULT_AREAS, DEFAULT_KEYWORDS: DEFAULT_KEYWORDS,
+    setAreas: setAreas, areaOf: areaOf, subsOf: subsOf, isPersonal: isPersonal, fitSub: fitSub, speechHint: speechHint, summaryPrompt: summaryPrompt,
+    parseSummary: parseSummary, rankGroq: rankGroq, aiText: aiText,
     parseWhen: parseWhen, cleanTitle: cleanTitle, categorize: categorize, splitTasks: splitTasks,
     parseTask: parseTask, parseInput: parseInput, isChat: isChat, extractFromChat: extractFromChat,
     parseMoney: parseMoney, rankModels: rankModels, geminiBody: geminiBody, geminiPrompt: geminiPrompt, genConfig: genConfig, parseShortcuts: parseShortcuts, looksLikeCommand: looksLikeCommand, blankSpans: blankSpans, parseGemini: parseGemini, pickModel: pickModel, localIso: localIso,
     applyFixes: applyFixes, DEFAULT_FIXES: DEFAULT_FIXES, parseRepeat: parseRepeat, nextDue: nextDue, repeatLabel: repeatLabel,
     parsePriority: parsePriority, parsePerson: parsePerson
   };
+  setAreas(DEFAULT_AREAS);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Parser = api;
 })(this);

@@ -63,13 +63,11 @@ public final class Store {
         BG.execute(() -> afterChange(app, old, json));
     }
 
-    /** Everything that follows a data change: alarms, briefing, widget, backup, calendar. */
+    /** Everything that follows a data change: reminders, the evening summary and the daily backup. */
     static void afterChange(Context c, String old, String json) {
         try { Alarms.sync(c, old, json); } catch (Exception ignored) { }
-        try { Briefing.schedule(c); } catch (Exception ignored) { }
-        try { TodayWidget.updateAll(c); } catch (Exception ignored) { }
+        try { Summary.schedule(c); } catch (Exception ignored) { }
         try { Backup.maybeDaily(c, json); } catch (Exception ignored) { }
-        try { CalendarSync.sync(c, json); } catch (Exception ignored) { }
     }
 
     public static JSONArray tasks(String json) {

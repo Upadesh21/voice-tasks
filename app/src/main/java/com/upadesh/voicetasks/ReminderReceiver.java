@@ -14,42 +14,58 @@ import android.net.Uri;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Shows the reminder notification and handles its Done / Snooze buttons. */
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.Locale;
+
+/** Shows the reminder and handles its buttons: Done, +1 hour, Tomorrow — without opening the app. */
 public class ReminderReceiver extends BroadcastReceiver {
     public static final String ACTION_FIRE = "com.upadesh.voicetasks.FIRE";
     public static final String ACTION_DONE = "com.upadesh.voicetasks.DONE";
-    public static final String ACTION_SNOOZE = "com.upadesh.voicetasks.SNOOZE";
-    public static final String ACTION_EARLY = "com.upadesh.voicetasks.EARLY";
+    public static final String ACTION_HOUR = "com.upadesh.voicetasks.HOUR";
+    public static final String ACTION_TOMORROW = "com.upadesh.voicetasks.TOMORROW";
     public static final String CHANNEL = "reminders";
+    public static final String CHANNEL_QUIET = "reminders_quiet";
 
     public static void ensureChannel(Context c) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm == null || nm.getNotificationChannel(CHANNEL) != null) return;
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "Task reminders", NotificationManager.IMPORTANCE_HIGH);
-        ch.setDescription("Reminders for your tasks");
-        ch.enableVibration(true);
-        ch.enableLights(true);
-        ch.setLightColor(Color.rgb(79, 70, 229));
-        nm.createNotificationChannel(ch);
+        if (nm == null) return;
+        if (nm.getNotificationChannel(CHANNEL) == null) {
+            NotificationChannel ch = new NotificationChannel(CHANNEL, "Task reminders", NotificationManager.IMPORTANCE_HIGH);
+            ch.setDescription("Reminders for your tasks");
+            ch.enableVibration(true);
+            ch.enableLights(true);
+            ch.setLightColor(Color.rgb(124, 108, 255));
+            nm.createNotificationChannel(ch);
+        }
+        if (nm.getNotificationChannel(CHANNEL_QUIET) == null) {
+            NotificationChannel q = new NotificationChannel(CHANNEL_QUIET, "Reminders during quiet hours", NotificationManager.IMPORTANCE_LOW);
+            q.setDescription("Reminders that arrive during your quiet hours, without sound");
+            nm.createNotificationChannel(q);
+        }
     }
 
     @Override
     public void onReceive(Context c, Intent intent) {
-        String action = intent.getAction();
-        String id = intent.getStringExtra("id");
+        final String action = intent.getAction();
+        final String id = intent.getStringExtra("id");
         if (id == null) return;
-        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        final PendingResult pr = goAsync();
+        new Thread(() -> {
+            try { handle(c.getApplicationContext(), action, id); }
+            finally { pr.finish(); }
+        }).start();
+    }
 
-        if (ACTION_EARLY.equals(action)) {
-            showEarly(c, nm, id);
-        } else if (ACTION_FIRE.equals(action)) {
-            show(c, nm, id, intent.getStringExtra("title"));
-        } else if (ACTION_DONE.equals(action)) {
-            final long now = System.currentTimeMillis();
+    private void handle(Context c, String action, String id) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (ACTION_FIRE.equals(action)) { show(c, nm, id); return; }
+        final long now = System.currentTimeMillis();
+        if (ACTION_DONE.equals(action)) {
             Store.updateRoot(c, root -> {
                 JSONArray tasks = root.optJSONArray("tasks");
                 if (tasks == null) return;
-                JSONObject settings = root.optJSONObject("settings");
                 for (int i = 0; i < tasks.length(); i++) {
                     JSONObject t = tasks.optJSONObject(i);
                     if (t == null || !id.equals(t.optString("id"))) continue;
@@ -61,115 +77,112 @@ public class ReminderReceiver extends BroadcastReceiver {
                         rec.put("doneAt", now);
                         rec.put("repeat", JSONObject.NULL);
                         rec.put("repeatOf", id);
-                        rec.put("focus", false);
                         rec.put("remind", false);
+                        rec.put("updated", now);
                         tasks.put(rec);
-                        t.put("due", Repeat.nextDue(t.optLong("due", now), rep, now, settings != null ? settings.optJSONArray("weekend") : null));
-                        t.put("focus", false);
-                        JSONArray steps = t.optJSONArray("subtasks");
-                        if (steps != null) for (int k = 0; k < steps.length(); k++) {
-                            JSONObject st = steps.optJSONObject(k);
-                            if (st != null) st.put("done", false);
-                        }
+                        t.put("due", Repeat.nextDue(t.optLong("due", now), rep, now, null));
                     } else {
                         t.put("done", true);
                         t.put("doneAt", now);
-                        t.put("focus", false);
                     }
+                    t.put("updated", now);
                     break;
                 }
             });
-            Store.afterChange(c, "", Store.read(c));
-            if (nm != null) nm.cancel(id.hashCode());
-        } else if (ACTION_SNOOZE.equals(action)) {
-            final long when = System.currentTimeMillis() + 60L * 60L * 1000L;
-            JSONObject t = Store.updateTask(c, id, task -> {
-                task.put("due", when);
-                task.put("hasTime", true);
-                task.put("remind", true);
+        } else if (ACTION_HOUR.equals(action) || ACTION_TOMORROW.equals(action)) {
+            final boolean hour = ACTION_HOUR.equals(action);
+            Store.updateTask(c, id, t -> {
+                long due;
+                if (hour) due = now + 3600000L;
+                else {
+                    Calendar cal = Calendar.getInstance();
+                    long old = t.optLong("due", 0);
+                    if (old > 0) cal.setTimeInMillis(old);
+                    Calendar tomorrow = Calendar.getInstance();
+                    tomorrow.add(Calendar.DAY_OF_MONTH, 1);
+                    cal.set(tomorrow.get(Calendar.YEAR), tomorrow.get(Calendar.MONTH), tomorrow.get(Calendar.DAY_OF_MONTH));
+                    if (old <= 0) { cal.set(Calendar.HOUR_OF_DAY, 9); cal.set(Calendar.MINUTE, 0); }
+                    cal.set(Calendar.SECOND, 0);
+                    cal.set(Calendar.MILLISECOND, 0);
+                    due = cal.getTimeInMillis();
+                }
+                t.put("due", due);
+                t.put("hasTime", true);
+                t.put("remind", true);
+                if (hour) t.put("early", 0);
+                t.put("updated", now);
             });
-            String title = t != null ? t.optString("title", "Task") : intent.getStringExtra("title");
-            Alarms.schedule(c, id, title == null ? "Task" : title, when);
-            Store.afterChange(c, "", Store.read(c));
-            if (nm != null) nm.cancel(id.hashCode());
         }
+        Store.afterChange(c, "", Store.read(c));
+        MainActivity.notifyDataChanged();
+        if (nm != null) nm.cancel(id.hashCode());
     }
 
-    private void show(Context c, NotificationManager nm, String id, String fallbackTitle) {
+    static boolean inQuietHours(Context c) {
+        try {
+            JSONObject s = new JSONObject(Store.read(c)).optJSONObject("settings");
+            if (s == null || !s.optBoolean("quietOn", true)) return false;
+            int[] a = Alarms.parseHm(s.optString("quietStart", "23:00"), 23, 0);
+            int[] b = Alarms.parseHm(s.optString("quietEnd", "07:00"), 7, 0);
+            Calendar now = Calendar.getInstance();
+            int m = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
+            int from = a[0] * 60 + a[1], to = b[0] * 60 + b[1];
+            return from <= to ? (m >= from && m < to) : (m >= from || m < to);
+        } catch (Exception e) { return false; }
+    }
+
+    private void show(Context c, NotificationManager nm, String id) {
         if (nm == null) return;
         ensureChannel(c);
-        String title = fallbackTitle != null ? fallbackTitle : "Task";
-        String text = "Reminder";
         boolean isTest = "__test__".equals(id);
+        String title = "Test reminder: it works!";
+        String text = "This is how your reminders will look.";
+        String sub = "now";
         if (!isTest) {
             JSONObject t = Store.findTask(c, id);
-            if (t == null || t.optBoolean("done", false)) return;
-            title = t.optString("title", title);
-            String company = t.optString("company", "");
-            String dept = t.optString("department", "");
+            if (t == null || t.optBoolean("done", false) || t.optBoolean("deleted", false)) return;
+            title = t.optString("title", "Task");
+            long due = t.optLong("due", 0);
             StringBuilder sb = new StringBuilder();
-            if (!company.isEmpty() && !"null".equals(company)) sb.append(company);
-            if (!dept.isEmpty() && !"null".equals(dept)) sb.append(sb.length() > 0 ? " · " : "").append(dept);
-            String notes = t.optString("notes", "");
-            if (!notes.isEmpty()) sb.append(sb.length() > 0 ? " — " : "").append(notes);
-            if (sb.length() > 0) text = sb.toString();
+            if (due > 0) sb.append(new SimpleDateFormat("h:mm a", Locale.getDefault()).format(new Date(due)));
+            String area = clean(t.optString("company", "")), subc = clean(t.optString("department", ""));
+            if (!area.isEmpty()) sb.append(sb.length() > 0 ? " · " : "").append(area).append(subc.isEmpty() ? "" : " › " + subc);
+            String notes = t.optString("notes", "").trim();
+            if (!notes.isEmpty()) sb.append("\n").append(notes);
+            text = sb.toString();
+            long mins = (due - System.currentTimeMillis() + 30000) / 60000L;
+            sub = mins <= 0 ? "now" : mins >= 60 ? "in " + Math.round(mins / 60.0) + (Math.round(mins / 60.0) == 1 ? " hour" : " hours") : "in " + mins + " min";
         }
-
         Intent open = new Intent(c, MainActivity.class);
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent openPi = PendingIntent.getActivity(c, id.hashCode(), open,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        open.putExtra("taskId", id);
+        PendingIntent openPi = PendingIntent.getActivity(c, id.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        Notification.Builder b = new Notification.Builder(c, CHANNEL)
+        Notification.Builder b = new Notification.Builder(c, inQuietHours(c) ? CHANNEL_QUIET : CHANNEL)
                 .setSmallIcon(R.drawable.ic_notif)
-                .setColor(Color.rgb(79, 70, 229))
+                .setColor(Color.rgb(124, 108, 255))
                 .setContentTitle(title)
                 .setContentText(text)
+                .setSubText(sub)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setAutoCancel(true)
                 .setContentIntent(openPi);
-
         if (!isTest) {
-            b.addAction(new Notification.Action.Builder(
-                    Icon.createWithResource(c, R.drawable.ic_check), "Done", actionPi(c, id, ACTION_DONE)).build());
-            b.addAction(new Notification.Action.Builder(
-                    Icon.createWithResource(c, R.drawable.ic_snooze), "Snooze 1 hour", actionPi(c, id, ACTION_SNOOZE)).build());
+            b.addAction(new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_check), "Done", actionPi(c, id, ACTION_DONE)).build());
+            b.addAction(new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_snooze), "+1 hour", actionPi(c, id, ACTION_HOUR)).build());
+            b.addAction(new Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_snooze), "Tomorrow", actionPi(c, id, ACTION_TOMORROW)).build());
         }
-        try {
-            nm.notify(id.hashCode(), b.build());
-        } catch (SecurityException ignored) {
-            // Notification permission not granted.
-        }
+        try { nm.notify(id.hashCode(), b.build()); } catch (SecurityException ignored) { }
     }
 
-    private void showEarly(Context c, NotificationManager nm, String id) {
-        if (nm == null) return;
-        ensureChannel(c);
-        JSONObject t = Store.findTask(c, id);
-        if (t == null || t.optBoolean("done", false)) return;
-        long mins = Math.max(1, (t.optLong("due") - System.currentTimeMillis()) / 60000L);
-        String when = mins >= 1440 ? "Tomorrow" : mins >= 60 ? "In " + Math.round(mins / 60.0) + (Math.round(mins / 60.0) == 1 ? " hour" : " hours") : "In " + mins + " min";
-        Intent open = new Intent(c, MainActivity.class);
-        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent openPi = PendingIntent.getActivity(c, (id + "#e").hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(c, CHANNEL)
-                .setSmallIcon(R.drawable.ic_notif)
-                .setColor(Color.rgb(0, 122, 255))
-                .setContentTitle(when + ": " + t.optString("title", "Task"))
-                .setContentText("Heads-up before it's due")
-                .setCategory(Notification.CATEGORY_REMINDER)
-                .setAutoCancel(true)
-                .setContentIntent(openPi)
-                .build();
-        try { nm.notify((id + "#early").hashCode(), n); } catch (SecurityException ignored) { }
-    }
+    private static String clean(String s) { return s == null || "null".equals(s) ? "" : s.trim(); }
 
     private PendingIntent actionPi(Context c, String id, String action) {
         Intent i = new Intent(c, ReminderReceiver.class);
         i.setAction(action);
-        i.setData(Uri.parse("voicetasks://" + action.substring(action.lastIndexOf('.') + 1).toLowerCase() + "/" + Uri.encode(id)));
+        i.setData(Uri.parse("orbit://" + action.substring(action.lastIndexOf('.') + 1).toLowerCase(Locale.US) + "/" + Uri.encode(id)));
         i.putExtra("id", id);
-        return PendingIntent.getBroadcast(c, id.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getBroadcast(c, (action + id).hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 }

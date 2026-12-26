@@ -18,9 +18,9 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
-/** Writes a copy of the data (without the API key) to Downloads/VoiceTasks once a day and keeps the newest 14. */
+/** Writes a copy of the data (without the API keys) to Downloads/Orbit once a day and keeps the newest 14. */
 final class Backup {
-    private static final String FOLDER = Environment.DIRECTORY_DOWNLOADS + "/VoiceTasks";
+    private static final String FOLDER = Environment.DIRECTORY_DOWNLOADS + "/Orbit";
     private static final int KEEP = 14;
 
     private Backup() { }
@@ -36,7 +36,7 @@ final class Backup {
             if (Store.tasks(json).length() == 0) return;
             String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
             if (day.equals(prefs(c).getString("lastBackupDay", ""))) return;
-            if (write(c, root, "voice-tasks-" + day + ".json") == null) {
+            if (write(c, root, "orbit-" + day + ".json") == null) {
                 prefs(c).edit().putString("lastBackupDay", day).putLong("lastBackupAt", System.currentTimeMillis()).apply();
                 prune(c);
             }
@@ -49,7 +49,7 @@ final class Backup {
             String json = Store.read(c);
             if (json.isEmpty()) return "Nothing to back up yet";
             String stamp = new SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.US).format(new Date());
-            String err = write(c, new JSONObject(json), "voice-tasks-" + stamp + ".json");
+            String err = write(c, new JSONObject(json), "orbit-" + stamp + ".json");
             if (err == null) {
                 prefs(c).edit().putLong("lastBackupAt", System.currentTimeMillis()).apply();
                 prune(c);
@@ -70,7 +70,7 @@ final class Backup {
         try {
             JSONObject copy = new JSONObject(root.toString());
             JSONObject s = copy.optJSONObject("settings");
-            if (s != null) s.put("apiKey", "");
+            if (s != null) { s.put("apiKey", ""); s.put("groqKey", ""); s.remove("syncSecret"); }
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
             v.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
@@ -92,7 +92,7 @@ final class Backup {
         ContentResolver r = c.getContentResolver();
         String[] proj = { MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME };
         String sel = MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ? AND " + MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?";
-        String[] args = { "voice-tasks-%.json", FOLDER + "%" };
+        String[] args = { "orbit-%.json", FOLDER + "%" };
         try (Cursor cur = r.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, proj, sel, args, MediaStore.MediaColumns.DISPLAY_NAME + " DESC")) {
             if (cur == null) return;
             int i = 0;

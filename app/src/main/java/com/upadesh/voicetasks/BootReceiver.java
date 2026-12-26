@@ -13,8 +13,7 @@ public class BootReceiver extends BroadcastReceiver {
             try {
                 Context app = c.getApplicationContext();
                 Alarms.rescheduleAll(app);
-                Briefing.schedule(app);
-                TodayWidget.updateAll(app);
+                Summary.schedule(app);
             }
             finally { pr.finish(); }
         }).start();
