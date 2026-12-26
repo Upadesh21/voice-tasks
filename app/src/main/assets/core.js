@@ -55,7 +55,10 @@
     areas: null, keywords: null, fixes: null, people: [], defaultTime: '09:00', defaultEarly: 15,
     summaryOn: true, summaryTime: '20:00', carryOver: true, quietOn: true, quietStart: '23:00', quietEnd: '07:00',
     theme: 'auto', lang: 'auto', autoBackup: true, context: '', contextName: '', contextTerms: [], setupDone: false, weekend: [6],
-    deviceName: '', paymentsNoticeDone: false
+    deviceName: '', paymentsNoticeDone: false,
+    notesFont: 'hand', notesPaper: 'lined', notesSize: 'm', notesTint: true, notesTidy: 'full', notesKeepRaw: true, notesMicNote: true, notesDefaultArea: '',
+    city: 'Kathmandu', units: 'c', cityGeo: null,
+    focusMins: 25, focusBreaks: true, focusQuiet: true, focusRounds: 2, focusQuietUntil: 0
   };
   O.data = null;
 
@@ -95,6 +98,11 @@
     // forget deleted tasks after 30 days (they are kept briefly so other devices learn about the delete)
     d.tasks = d.tasks.filter(function (t) { return !t.deleted || now - (t.updated || 0) < 30 * DAY; });
     d.summaries = d.summaries && typeof d.summaries === 'object' ? d.summaries : {};
+    // keep the last 7 days of written summaries (a few KB)
+    var keepFrom = O.dayKey(O.addDays(O.sod(), -7));
+    Object.keys(d.summaries).forEach(function (k) { if (k < keepFrom) delete d.summaries[k]; });
+    d.notes = Array.isArray(d.notes) ? d.notes.filter(function (n) { return n && n.id && (!n.deleted || now - (n.updated || 0) < 30 * DAY); }) : [];
+    d.focus = Array.isArray(d.focus) ? d.focus.filter(function (f) { return f && f.start && now - f.start < 60 * DAY; }) : [];
     d.version = 4;
     d.settings = s;
     return d;
@@ -178,6 +186,7 @@
       repeat: f.repeat || null, priority: f.priority ? 1 : 0, person: f.person || null, minutes: f.minutes || null,
       done: false, doneAt: 0, created: now, updated: now, source: source || 'type', original: f.original || '', inbox: !!f.inbox
     };
+    if (f.noteId) t.noteId = f.noteId;
     if (!t.company && !t.due) t.inbox = true;
     return t;
   };
@@ -381,14 +390,19 @@
   };
 
   // Text → structured result {action, tasks, edits, answer, ...}
-  O.organize = function (text, mode) {
+  O.organize = function (text, mode, exclude) {
     var s = O.S();
     var settings = aiSettings();
-    var open = O.open().sort(O.byDue).slice(0, 80);
+    exclude = exclude || [];
+    var open = O.open().filter(function (t) { return exclude.indexOf(t.id) < 0; }).sort(O.byDue).slice(0, 80);
     var prompt = P.geminiPrompt(text, mode || 'text', new Date(), settings, open);
     return O.ask(prompt, { timeout: mode === 'dump' ? 30000 : 15000 }).then(function (r) {
       if (!r.ok) return r;
-      try { var res = P.parseGemini(r.body, new Date(), settings); res.ok = true; res.via = r.via; return res; }
+      try {
+        var res = P.parseGemini(r.body, new Date(), settings);
+        res.tasks.forEach(function (t) { if (t.duplicateOf && (exclude.indexOf(t.duplicateOf) >= 0 || !O.get(t.duplicateOf))) t.duplicateOf = null; });
+        res.ok = true; res.via = r.via; return res;
+      }
       catch (e) { return { ok: false, kind: 'other', error: e.message }; }
     });
   };
@@ -440,6 +454,115 @@
     return out;
   };
 
+  // ---------- notes ----------
+  O.notes = function () { return (O.data.notes || []).filter(function (n) { return !n.deleted; }); };
+  O.note = function (id) { var l = O.data.notes || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; };
+  O.addNote = function (f) {
+    var now = Date.now();
+    var n = { id: 'n' + now.toString(36) + Math.random().toString(36).slice(2, 6), title: f.title || firstWords(f.raw || f.body || ''), body: f.body || f.raw || '', raw: f.raw || '', area: f.area || null, department: f.department || null,
+      created: now, updated: now, pinned: false, source: f.source || 'type', seconds: f.seconds || 0, tasks: [], tidied: !!f.tidied };
+    O.data.notes.push(n);
+    O.save();
+    return n;
+  };
+  O.updateNote = function (id, patch) { var n = O.note(id); if (!n) return null; Object.keys(patch).forEach(function (k) { n[k] = patch[k]; }); n.updated = Date.now(); O.save(); return n; };
+  O.removeNote = function (id) { var n = O.note(id); if (n) { n.deleted = true; n.updated = Date.now(); O.save(); } };
+  function firstWords(t) { var w = String(t).replace(/\s+/g, ' ').trim().split(' ').slice(0, 7).join(' '); return w ? w.charAt(0).toUpperCase() + w.slice(1) : 'Note'; }
+  O.firstWords = firstWords;
+  // Ask the AI for a title, area and (if Full tidy is on) a clean version of the note. Your own words stay in "raw".
+  O.tidyNote = function (id) {
+    var n = O.note(id), s = O.S();
+    if (!n || s.notesTidy === 'off' || !(s.apiKey || s.groqKey) || !O.online()) return Promise.resolve({ ok: false });
+    var prompt = P.notePrompt(n.raw || n.body, aiSettings(), s.notesTidy === 'full' ? 'full' : 'title');
+    return O.ask(prompt, { timeout: 20000 }).then(function (r) {
+      if (!r.ok) return r;
+      try {
+        var x = P.parseNote(r.body), cur = O.note(id);
+        if (!cur) return { ok: false };
+        var patch = { tidied: true };
+        if (x.title) patch.title = x.title;
+        if (x.area && !cur.areaSet) { patch.area = x.area; patch.department = x.department; }
+        else if (!cur.area && s.notesDefaultArea) patch.area = s.notesDefaultArea;
+        if (s.notesTidy === 'full' && x.body && !cur.edited) patch.body = x.body;
+        O.updateNote(id, patch);
+        return { ok: true, via: r.via };
+      } catch (e) { return { ok: false }; }
+    });
+  };
+
+  // ---------- focus sessions ----------
+  O.focusList = function (from, to) { return (O.data.focus || []).filter(function (f) { return f.start >= from && f.start < to; }); };
+  O.focusMinutes = function (from, to) { return O.focusList(from, to).reduce(function (a, f) { return a + (f.minutes || 0); }, 0); };
+  O.fmtDur = function (m) { m = Math.round(m); return m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' m' : '') : m + ' m'; };
+
+  // ---------- weather (Open-Meteo, no key; cached 30 min) ----------
+  var WX = {
+    0: ['Clear', 'sun'], 1: ['Mostly clear', 'sun'], 2: ['Partly cloudy', 'pc'], 3: ['Cloudy', 'cloud'], 45: ['Fog', 'cloud'], 48: ['Fog', 'cloud'],
+    51: ['Light drizzle', 'rain'], 53: ['Drizzle', 'rain'], 55: ['Drizzle', 'rain'], 56: ['Freezing drizzle', 'rain'], 57: ['Freezing drizzle', 'rain'],
+    61: ['Light rain', 'rain'], 63: ['Rain', 'rain'], 65: ['Heavy rain', 'rain'], 66: ['Freezing rain', 'rain'], 67: ['Freezing rain', 'rain'],
+    71: ['Light snow', 'snow'], 73: ['Snow', 'snow'], 75: ['Heavy snow', 'snow'], 77: ['Snow', 'snow'], 80: ['Showers', 'rain'], 81: ['Showers', 'rain'], 82: ['Heavy showers', 'rain'],
+    85: ['Snow showers', 'snow'], 86: ['Snow showers', 'snow'], 95: ['Thunderstorm', 'storm'], 96: ['Thunderstorm', 'storm'], 99: ['Thunderstorm', 'storm']
+  };
+  O.wx = function (code, isDay) { var w = WX[code] || ['—', 'cloud']; var k = w[1]; if (isDay === 0 && (k === 'sun' || k === 'pc')) k = k === 'sun' ? 'moon' : 'mooncloud'; return { label: w[0], icon: k }; };
+  O.weather = null;
+  var wxBusy = false;
+  O.loadWeather = function (force) {
+    var s = O.S();
+    if (wxBusy) return Promise.resolve(O.weather);
+    var cached = O.weather || (function () { try { return JSON.parse(localStorage.getItem('orbit-wx') || 'null'); } catch (e) { return null; } })();
+    if (cached && cached.city === s.city) O.weather = cached;
+    if (!force && cached && cached.city === s.city && Date.now() - cached.at < 30 * 60000) return Promise.resolve(cached);
+    if (!s.city || !O.online()) return Promise.resolve(O.weather);
+    wxBusy = true;
+    var geo = s.cityGeo && s.cityGeo.name && s.cityGeo.q === s.city ? Promise.resolve(s.cityGeo) :
+      call('httpGet', ['https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=' + encodeURIComponent(s.city)], 20000).then(function (r) {
+        if (!r.ok) return null;
+        var j = JSON.parse(r.body), g = j.results && j.results[0];
+        if (!g) return null;
+        s.cityGeo = { q: s.city, name: g.name, lat: g.latitude, lon: g.longitude, country: g.country_code || '' };
+        O.save();
+        return s.cityGeo;
+      });
+    return geo.then(function (g) {
+      if (!g) { wxBusy = false; return O.weather; }
+      var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + g.lat + '&longitude=' + g.lon +
+        '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,is_day' +
+        '&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+        '&timezone=auto&forecast_days=6' + (s.units === 'f' ? '&temperature_unit=fahrenheit&wind_speed_unit=mph' : '');
+      return call('httpGet', [url], 20000).then(function (r) {
+        wxBusy = false;
+        if (!r.ok) return O.weather;
+        try {
+          var j = JSON.parse(r.body);
+          O.weather = { at: Date.now(), city: s.city, name: g.name, data: j };
+          try { localStorage.setItem('orbit-wx', JSON.stringify(O.weather)); } catch (e) { }
+        } catch (e) { }
+        return O.weather;
+      });
+    }, function () { wxBusy = false; return O.weather; });
+  };
+
+  // ---------- day stats for the summary dashboard ----------
+  O.dayStats = function (day) {
+    var s0 = O.sod(day), s1 = O.addDays(s0, 1), all = O.all();
+    var done = all.filter(function (t) { return t.done && t.doneAt >= s0 && t.doneAt < s1; });
+    var planned = all.filter(function (t) { return (t.due && t.due >= s0 && t.due < s1) || (t.done && t.doneAt >= s0 && t.doneAt < s1) || (!t.done && t.due && t.due < s0 && s0 === O.today0()); });
+    var timedDone = done.filter(function (t) { return t.due && O.hasTime(t); });
+    var onTime = timedDone.filter(function (t) { return t.doneAt <= t.due + 30 * 60000; }).length;
+    var created = all.filter(function (t) { return t.created >= s0 && t.created < s1; });
+    var hours = []; for (var h = 0; h < 24; h++) hours.push(0);
+    done.forEach(function (t) { hours[new Date(t.doneAt).getHours()]++; });
+    var byArea = {};
+    done.forEach(function (t) { var k = t.company || 'Other'; (byArea[k] = byArea[k] || { done: 0, focus: 0 }).done++; });
+    O.focusList(s0, s1).forEach(function (f) { var k = f.area || 'Other'; (byArea[k] = byArea[k] || { done: 0, focus: 0 }).focus += f.minutes || 0; });
+    return {
+      day: s0, done: done.length, planned: Math.max(planned.length, done.length), doneList: done,
+      onTime: timedDone.length ? Math.round(onTime / timedDone.length * 100) : null, timedDone: timedDone.length,
+      captured: created.length, voice: created.filter(function (t) { return t.source === 'voice'; }).length, shared: created.filter(function (t) { return t.source === 'share'; }).length,
+      focus: O.focusMinutes(s0, s1), sessions: O.focusList(s0, s1).length, hours: hours, byArea: byArea
+    };
+  };
+
   // ---------- summary facts ----------
   O.dayFacts = function (day) {
     var s0 = O.sod(day), s1 = O.addDays(s0, 1);
@@ -450,7 +573,9 @@
       date: O.dayKey(s0), weekday: WD[new Date(s0).getDay()],
       done: done.map(function (t) { return { title: t.title, area: O.areaLabel(t) }; }),
       still_open: open.map(function (t) { return { title: t.title, area: O.areaLabel(t), carried_days: Math.max(0, Math.round((s0 - O.sod(t.due)) / DAY)), time: O.hasTime(t) ? O.fmtTime(t.due) : null }; }),
-      tomorrow: next.slice(0, 6).map(function (t) { return { title: t.title, time: O.hasTime(t) ? O.fmtTime(t.due) : null }; })
+      tomorrow: next.slice(0, 6).map(function (t) { return { title: t.title, time: O.hasTime(t) ? O.fmtTime(t.due) : null }; }),
+      focus_minutes: O.focusMinutes(s0, s1),
+      weather_tomorrow: O.weatherTomorrowLine ? O.weatherTomorrowLine() : ''
     };
   };
 })();

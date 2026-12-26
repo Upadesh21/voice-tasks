@@ -31,7 +31,16 @@
     wifi: svg('<path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0M12 19h0M3 3l18 18"/>', 16, ' stroke-width="2"'),
     plus: svg('<path d="M12 5v14M5 12h14"/>', 16, ' stroke-width="2"'),
     dots: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
-    trash: svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', 16)
+    trash: svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', 16),
+    chev: svg('<path d="m6 9 6 6 6-6"/>', 14, ' stroke-width="2"'),
+    grip: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
+    paste: svg('<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h4"/>', 19, ' stroke-width="1.9"'),
+    focus: svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2"/>', 16, ' stroke-width="2"'),
+    pen: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>', 16, ' stroke-width="1.9"'),
+    pin: svg('<path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/>', 14, ' stroke-width="1.9"'),
+    notes: svg('<path d="M6 3h12v18H6z"/><path d="M9 8h6M9 12h6M9 16h4"/>'),
+    pause: svg('<path d="M9 5v14M15 5v14"/>', 18, ' stroke-width="2.2"'),
+    play: svg('<path d="M7 5v14l11-7z"/>', 18, ' stroke-width="2"')
   };
   O.logo = function (size, ring) {
     ring = ring || 'currentColor';
@@ -58,18 +67,21 @@
     }
     var h = '<div class="brand">' + O.logo(30, 'var(--ink)') + '<b>Orbit</b></div>';
     h += nav('inbox', I.inbox, 'Inbox', c.inbox) + nav('today', I.today, 'Today', c.today) + nav('upcoming', I.upcoming, 'Upcoming', c.upcoming);
+    h += nav('notes', I.notes, 'Notes', O.notes ? O.notes().length || null : null);
     h += nav('summary', I.summary, 'Summary', null, s.summaryOn ? '<span class="pill">' + esc(O.fmtShortTime(O.atMinutes(Date.now(), hm(s.summaryTime)))) + '</span>' : '');
     h += '<div class="sidelabel">Areas</div>';
+    var openMap = s.areasOpen || {};
     s.areas.forEach(function (a) {
-      var on = u.area === a.name && !u.sub, cnt = ac[a.name] ? ac[a.name].n : 0;
-      h += '<button class="nav' + (on ? ' on' : '') + '" data-act="area" data-area="' + esc(a.name) + '"><span class="dot" style="background:' + esc(a.color) + '"></span><span class="lab" style="font-weight:500">' + esc(a.name) + '</span>' + (cnt ? '<span class="n">' + cnt + '</span>' : '') + '</button>';
-      if (u.area === a.name || (ac[a.name] && O.ui.expandAreas)) {
-        a.subs.forEach(function (sub) {
-          var n = ac[a.name] && ac[a.name].subs[sub];
-          if (!n && u.sub !== sub) return;
-          h += '<button class="nav navsub' + (u.area === a.name && u.sub === sub ? ' on' : '') + '" data-act="area" data-area="' + esc(a.name) + '" data-sub="' + esc(sub) + '"><span>' + esc(sub) + (n ? ' · ' + n : '') + '</span></button>';
-        });
-      }
+      var on = u.area === a.name && !u.sub, cnt = ac[a.name] ? ac[a.name].n : 0, all = !!openMap[a.name];
+      h += '<div class="navarea"><button class="nav' + (on ? ' on' : '') + '" data-act="area" data-area="' + esc(a.name) + '"><span class="dot" style="background:' + esc(a.color) + '"></span><span class="lab" style="font-weight:500">' + esc(a.name) + '</span>' + (cnt ? '<span class="n">' + cnt + '</span>' : '') + '</button>' +
+        (a.subs.length ? '<button class="subtog' + (all ? ' open' : '') + '" data-act="subsToggle" data-area="' + esc(a.name) + '" aria-label="' + (all ? 'Hide' : 'Show all') + ' subcategories of ' + esc(a.name) + '" title="' + (all ? 'Hide' : 'Show all') + ' subcategories">' + I.chev + '</button>' : '') + '</div>';
+      // Subcategories with open tasks always show; tap the arrow to see every subcategory of an area.
+      a.subs.forEach(function (sub) {
+        var n = ac[a.name] && ac[a.name].subs[sub];
+        var sel = u.area === a.name && u.sub === sub;
+        if (!all && !n && !sel && u.area !== a.name) return;
+        h += '<button class="nav navsub' + (sel ? ' on' : '') + (n ? '' : ' empty') + '" data-act="area" data-area="' + esc(a.name) + '" data-sub="' + esc(sub) + '"><span>' + esc(sub) + (n ? ' · ' + n : '') + '</span></button>';
+      });
     });
     h += '<div style="flex:1;min-height:20px"></div>';
     h += nav('dictionary', I.dict, 'Dictionary') + nav('settings', I.settings, 'Settings');
@@ -112,7 +124,7 @@
     var c = O.counts(), list = O.todayList(), nowM = O.minutesOf(Date.now()), narrow = O.ui.narrow, s = O.S();
     var d = new Date(), h = '';
     if (narrow) {
-      h += '<div class="headrow" style="margin-top:6px"><div class="grow"><div style="font-size:13px;color:var(--faint);font-weight:500">' + O.WD[d.getDay()] + ', ' + d.getDate() + ' ' + O.MO[d.getMonth()] + '</div><h1 class="title" style="margin-top:2px">Today</h1></div>' +
+      h += '<div class="headrow" style="margin-top:6px"><div class="grow"><div style="font-size:13px;color:var(--faint);font-weight:500;display:flex;align-items:center;gap:6px">' + O.WD[d.getDay()] + ', ' + d.getDate() + ' ' + O.MO[d.getMonth()] + (O.weatherChip ? O.weatherChip(true) : '') + '</div><h1 class="title" style="margin-top:2px">Today</h1></div>' +
         '<div class="ringcard">' + O.ring(c.done, c.total, 34) + '<b style="font-size:13px">' + c.done + ' of ' + c.total + '</b></div></div>';
       h += tabs('today', c);
     } else {
@@ -179,8 +191,10 @@
   function tabs(on, c) {
     return '<div class="tabs"><button class="tab' + (on === 'today' ? ' on' : '') + '" data-act="go" data-view="today">Today · ' + c.today + '</button>' +
       '<button class="tab' + (on === 'inbox' ? ' on' : '') + '" data-act="go" data-view="inbox">Inbox' + (c.inbox ? ' · ' + c.inbox : '') + '</button>' +
-      '<button class="tab' + (on === 'upcoming' ? ' on' : '') + '" data-act="go" data-view="upcoming">Upcoming' + (c.upcoming ? ' · ' + c.upcoming : '') + '</button></div>';
+      '<button class="tab' + (on === 'upcoming' ? ' on' : '') + '" data-act="go" data-view="upcoming">Upcoming' + (c.upcoming ? ' · ' + c.upcoming : '') + '</button>' +
+      '<button class="tab' + (on === 'notes' ? ' on' : '') + '" data-act="go" data-view="notes">Notes' + (O.notes && O.notes().length ? ' · ' + O.notes().length : '') + '</button></div>';
   }
+  O.phoneTabs = function (on) { return tabs(on, O.counts()); };
 
   O.renderBanners = function () {
     var h = '', s = O.S(), d = O.data;
@@ -313,9 +327,9 @@
       row('Gemini key', 'Sorts, dates and tidies tasks', status(!!s.apiKey, s.apiKey ? 'Added' : 'Not added'), 'keyGemini') +
       row('Speaking language', 'Nepali words come out as clean English', '<select class="sel" data-set="lang">' + opt('auto', 'English + Nepali', s.lang) + opt('en', 'English only', s.lang) + opt('ne', 'Mostly Nepali', s.lang) + '</select>') +
       row('Your name', 'Used in the greeting', '<input class="inp" data-set="name" value="' + esc(s.name) + '" placeholder="Name" style="width:140px;height:34px;font-size:13px">') + '</div>';
-    var areas = '<div class="sec rise"><h3>Areas &amp; subcategories</h3>' + s.areas.map(function (a, i) {
-      return '<div class="srow link" data-act="editArea" data-i="' + i + '"><span style="width:10px;height:10px;border-radius:50%;background:' + esc(a.color) + ';flex:none"></span><div class="sl"><b>' + esc(a.name) + (a.personal ? ' <span style="font-weight:400;color:var(--faint)">· personal</span>' : '') + '</b><small style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(a.subs.join(', ') || 'No subcategories') + '</small></div><span style="color:var(--faint)">›</span></div>';
-    }).join('') + '<div class="srow link" data-act="addArea"><div class="sl"><b style="color:var(--link)">+ New area</b></div></div></div>';
+    var areas = '<div class="sec rise"><h3>Areas &amp; subcategories</h3><p style="font-size:12px;color:var(--faint);margin:-4px 0 6px">Drag ⋮⋮ to change the order. The sidebar follows it.</p><div class="arealist">' + s.areas.map(function (a, i) {
+      return '<div class="srow link" data-act="editArea" data-i="' + i + '" data-arearow><span class="handle" data-areahandle aria-label="Drag to reorder ' + esc(a.name) + '">' + I.grip + '</span><span style="width:10px;height:10px;border-radius:50%;background:' + esc(a.color) + ';flex:none"></span><div class="sl"><b>' + esc(a.name) + (a.personal ? ' <span style="font-weight:400;color:var(--faint)">· personal</span>' : '') + '</b><small style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(a.subs.join(', ') || 'No subcategories') + '</small></div><span style="color:var(--faint)">›</span></div>';
+    }).join('') + '</div><div class="srow link" data-act="addArea"><div class="sl"><b style="color:var(--link)">+ New area</b></div></div></div>';
     var ctx = '<div class="sec rise"><h3>Context file</h3>' + row(s.context ? esc(s.contextName || 'My context') : 'Add your work context', s.context ? Math.ceil(s.context.length / 2500) + ' page' + (s.context.length > 2500 ? 's' : '') + ' · ' + s.contextTerms.length + ' names picked out for voice' : 'Paste or import a .md/.txt file about your products, clients and team. The AI reads it every time.', '<span class="val">' + (s.context ? 'Edit' : 'Add') + '</span>', 'editContext') + '</div>';
     var rem = '<div class="sec rise"><h3>Reminders &amp; summary</h3>' +
       row('Default reminder', 'For tasks with a time', '<select class="sel" data-set="defaultEarly" data-num="1">' + [0, 5, 10, 15, 30, 60].map(function (m) { return opt(m, m ? m + ' min before' : 'At the time', s.defaultEarly); }).join('') + '</select>') +
@@ -336,8 +350,9 @@
       row('Welcome screen', 'Run the setup again', '<button class="btn small line" data-act="rerunSetup">Open</button>') +
       row('Version', '', val('Orbit ' + ver)) + '</div>';
     var h = '<h1 class="title">Settings</h1><p class="sub">Everything here stays on your devices.' + '</p>';
-    if (O.ui.narrow) h += '<div style="display:flex;flex-direction:column;gap:14px;margin-top:16px">' + ai + rem + areas + ctx + dev + app + '</div>';
-    else h += '<div class="grid2" style="margin-top:16px"><div style="display:flex;flex-direction:column;gap:14px">' + ai + areas + ctx + '</div><div style="display:flex;flex-direction:column;gap:14px">' + rem + dev + app + '</div></div>';
+    var nw = O.renderNotesSettings ? O.renderNotesSettings() : '';
+    if (O.ui.narrow) h += '<div style="display:flex;flex-direction:column;gap:14px;margin-top:16px">' + ai + rem + areas + nw + ctx + dev + app + '</div>';
+    else h += '<div class="grid2" style="margin-top:16px"><div style="display:flex;flex-direction:column;gap:14px">' + ai + areas + nw + '</div><div style="display:flex;flex-direction:column;gap:14px">' + rem + ctx + dev + app + '</div></div>';
     return h;
   };
   function opt(v, label, cur) { return '<option value="' + esc(v) + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + esc(label) + '</option>'; }

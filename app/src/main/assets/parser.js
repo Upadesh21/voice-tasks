@@ -715,7 +715,7 @@
         '- "ask": a question about their tasks, e.g. "what is due for ScreenQ this week?". Answer briefly and list matching task ids.');
     }
     lines.push(
-      'Task fields: title (short imperative, no date/time/priority/repeat words), company (area name or null if unclear), department (a subcategory of that area or null), due ("YYYY-MM-DDTHH:MM" local, or null), has_time (true if a time of day was said), notes (extra details, else ""), priority (1 if urgent/important/ASAP else 0), repeat (null or {"freq":"daily"|"workdays"|"weekly"|"monthly"|"yearly","interval":1,"days":[0-6 weekday numbers, Sunday=0]}), person (who the task is for or delegated to, e.g. "ask Nischal to fix checkout" -> person "Nischal", title "Ask Nischal to fix checkout"; else null), minutes (rough length in minutes if obvious, else null), duplicate_of (id of an EXISTING OPEN TASK that is clearly the same job, else null), confident (false if you are unsure what was meant or where it belongs).',
+      'Task fields: title (short imperative, no date/time/priority/repeat words), company (area name or null if unclear), department (a subcategory of that area or null), due ("YYYY-MM-DDTHH:MM" local, or null), has_time (true if a time of day was said), notes (a short description of the task written from what the user said: who it is for or who asked, why, and any details, numbers or names mentioned, in 1-2 plain sentences; never just repeat the title; "" only if nothing extra was said), priority (1 if urgent/important/ASAP else 0), repeat (null or {"freq":"daily"|"workdays"|"weekly"|"monthly"|"yearly","interval":1,"days":[0-6 weekday numbers, Sunday=0]}), person (who the task is for or delegated to, e.g. "ask Nischal to fix checkout" -> person "Nischal", title "Ask Nischal to fix checkout"; else null), minutes (rough length in minutes if obvious, else null), duplicate_of (id of an EXISTING OPEN TASK that is clearly the same job, else null), confident (false if you are unsure what was meant or where it belongs).',
       'If a date is given without a time use ' + (settings.defaultTime || '09:00') + '. "Tonight" means 20:00. A repeating task without a date starts at its next occurrence.',
       'Edit fields: id plus only the fields that change, from: title, due, has_time, done (true), delete (true), priority, person, company, department, notes, repeat.',
       'Tokens like #OrderQ or #web set the area/subcategory, @Name sets the person, and ! means urgent; remove them from titles.',
@@ -726,14 +726,37 @@
     return lines.join('\n');
   }
 
-  // Evening wrap-up: a short, warm, factual paragraph.
+  // Evening wrap-up: a short, warm, factual paragraph plus three tiny lists.
   function summaryPrompt(day, settings) {
     return [
-      'Write the evening summary for a busy project manager\'s to-do app. 2 to 4 short sentences, plain friendly English, no greeting, no emojis, no lists, no markdown except **bold** around at most three task names.',
-      'Say what got done (group by area when it helps), what slipped (mention anything carried over more than once), and what is first tomorrow. Use only the facts below; never invent tasks.',
-      'Respond with JSON only: {"text":"..."}',
+      'Write the evening summary for a busy project manager\'s to-do app. "text": 2 to 4 short sentences, plain friendly English, no greeting, no emojis, no lists, no markdown except **bold** around at most three task names.',
+      'Say what got done (group by area when it helps), how long they focused if focus_minutes > 0, what slipped (mention anything carried over more than once), and what is first tomorrow (add the weather_tomorrow line in a few words if given). Use only the facts below; never invent tasks.',
+      'Also give three very short lines (max 8 words each, items separated by " · "): "wins" (what got done), "slipped" (what didn\'t, or "" if nothing), "tomorrow" (first things tomorrow with times, or "" if nothing planned).',
+      'Respond with JSON only: {"text":"...","wins":"...","slipped":"...","tomorrow":"..."}',
       '', 'FACTS: ' + JSON.stringify(day)
     ].join('\n');
+  }
+
+  // A note: give it a title and area, and (when asked) tidy the words into a clean paragraph and bullet points.
+  function notePrompt(text, settings, tidy) {
+    settings = settings || {};
+    var areaLines = AREAS.map(function (a) { return a.name + (a.personal ? ' (personal)' : '') + ': ' + a.subs.join(', '); }).join('; ');
+    return [
+      'You organise personal notes and ideas for a project manager in Kathmandu, Nepal. The note may be spoken, rough, or Nepali / Nepali-English; write it in clear English.',
+      'Areas and subcategories: ' + areaLines + '. Spell these names exactly: ' + vocabulary(settings).slice(0, 80).join(', ') + '.',
+      settings.context ? 'About the user\'s work: ' + String(settings.context).slice(0, 6000) : '',
+      'Give: "title" (3-8 words, specific, no trailing period), "area" (one area name or null), "department" (a subcategory of that area or null),',
+      tidy === 'full' ? '"body": the note rewritten cleanly, keeping every idea and detail and the user\'s meaning: one short opening sentence, then the points as lines starting with "- ". Bold key names with **like this**. Do not add ideas, advice or tasks.' : '"body": the note text exactly as given (only fix obvious spelling of the names above).',
+      'This is a note, not a task list: never turn it into tasks.',
+      'Respond with JSON only: {"title":"","area":null,"department":null,"body":""}',
+      '', 'NOTE:', String(text)
+    ].filter(Boolean).join('\n');
+  }
+  function parseNote(raw) {
+    var o = JSON.parse(aiText(raw));
+    var area = COMPANIES.indexOf(o.area) >= 0 ? o.area : null;
+    var dept = area && subsOf(area).indexOf(o.department) >= 0 ? o.department : null;
+    return { title: String(o.title || '').trim().replace(/\.$/, ''), body: String(o.body || '').trim(), area: area, department: dept };
   }
 
   function genConfig(settings) {
@@ -821,7 +844,7 @@
   }
   function parseSummary(raw) {
     var obj = JSON.parse(aiText(raw));
-    return String(obj.text || '').trim();
+    return { text: String(obj.text || '').trim(), wins: String(obj.wins || '').trim(), slipped: String(obj.slipped || '').trim(), tomorrow: String(obj.tomorrow || '').trim() };
   }
 
   // Groq text models in order of preference (picked from the live model list when available).
@@ -874,7 +897,7 @@
   api = {
     COMPANIES: COMPANIES, WORK: WORK, DEPTS: DEPTS, AREAS: AREAS, DEFAULT_AREAS: DEFAULT_AREAS, DEFAULT_KEYWORDS: DEFAULT_KEYWORDS,
     setAreas: setAreas, areaOf: areaOf, subsOf: subsOf, isPersonal: isPersonal, fitSub: fitSub, speechHint: speechHint, summaryPrompt: summaryPrompt,
-    parseSummary: parseSummary, rankGroq: rankGroq, aiText: aiText,
+    parseSummary: parseSummary, rankGroq: rankGroq, aiText: aiText, notePrompt: notePrompt, parseNote: parseNote,
     parseWhen: parseWhen, cleanTitle: cleanTitle, categorize: categorize, splitTasks: splitTasks,
     parseTask: parseTask, parseInput: parseInput, isChat: isChat, extractFromChat: extractFromChat,
     parseMoney: parseMoney, rankModels: rankModels, geminiBody: geminiBody, geminiPrompt: geminiPrompt, genConfig: genConfig, parseShortcuts: parseShortcuts, looksLikeCommand: looksLikeCommand, blankSpans: blankSpans, parseGemini: parseGemini, pickModel: pickModel, localIso: localIso,

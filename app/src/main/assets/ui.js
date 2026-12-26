@@ -13,7 +13,8 @@
   function shell() {
     root = $('#app');
     root.innerHTML = '<aside class="side" id="side"></aside><div class="main"><div class="top phone-only" id="top"></div><div class="scroll" id="scroll"><div class="page" id="page"></div></div>' +
-      '<div class="capture" id="capture"><form class="capbar" id="capbar" autocomplete="off"><label for="cap" class="sr">New task</label><input id="cap" autocomplete="off" enterkeyhint="done" placeholder="Type a task, or tap the mic"><span class="tags">#area @person !</span>' +
+      '<div class="capture" id="capture"><form class="capbar" id="capbar" autocomplete="off"><span class="capmode" role="tablist"><button type="button" data-capmode="task" role="tab">Task</button><button type="button" data-capmode="note" role="tab">Note</button></span><label for="cap" class="sr">New task</label><input id="cap" autocomplete="off" enterkeyhint="done" placeholder="Type a task, or tap the mic"><span class="tags">#area @person !</span>' +
+      '<button type="button" class="pastebtn" id="pastebtn" aria-label="Paste a copied message" title="Paste a copied message (WhatsApp etc.)">' + I.paste + '</button>' +
       '<button type="button" class="mic" id="mic" aria-label="Speak a task (hold for brain dump)">' + I.mic + '</button></form></div></div>';
     measure();
   }
@@ -29,19 +30,24 @@
   var lastView = '';
   O.render = function () {
     if (!root) return;
+    if (O.closeOpenSwipe) O.closeOpenSwipe(true);
     if (O.ui.setup) { renderSetupScreen(); return; }
     var side = $('#side'), page = $('#page'), top = $('#top'), sc = $('#scroll');
     if (!page) { shell(); return O.render(); }
     side.innerHTML = O.renderSide();
-    top.innerHTML = '<button class="iconbtn" data-act="menu" aria-label="Menu">' + I.menu + '</button>' + syncChip() + '<button class="iconbtn" data-act="search" aria-label="Search">' + I.search + '</button>';
+    top.innerHTML = '<button class="iconbtn" data-act="menu" aria-label="Menu">' + I.menu + '</button>' + syncChip() + '<span style="display:flex;gap:2px"><button class="iconbtn" data-act="focus" aria-label="Start focus">' + I.focus.replace(/16/g, '19') + '</button><button class="iconbtn" data-act="search" aria-label="Search">' + I.search + '</button></span>';
     var key = O.ui.view + '|' + (O.ui.area || '') + '|' + (O.ui.sub || '');
     var keep = key === lastView ? sc.scrollTop : 0;
-    var v = O.ui.area ? O.renderArea() : O.ui.view === 'inbox' ? O.renderInbox() : O.ui.view === 'upcoming' ? O.renderUpcoming() : O.ui.view === 'summary' ? O.renderSummary() :
+    var v = O.ui.area ? O.renderArea() : O.ui.view === 'notes' ? O.renderNotes() : O.ui.view === 'inbox' ? O.renderInbox() : O.ui.view === 'upcoming' ? O.renderUpcoming() : O.ui.view === 'summary' ? O.renderSummary() :
       O.ui.view === 'dictionary' ? O.renderDictionary() : O.ui.view === 'settings' ? O.renderSettings() : O.renderToday();
     var head = O.ui.narrow ? '' : '<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:' + (O.ui.view === 'today' && !O.ui.area ? '-34px' : '14px') + '">' +
-      '<button class="searchbtn" data-act="search">' + I.search + 'Search<span class="kbd">Ctrl K</span></button>' + syncChip() + '</div>';
-    page.className = 'page' + (['summary', 'settings', 'dictionary'].indexOf(O.ui.view) >= 0 && !O.ui.area ? ' wide' : '');
+      (O.weatherChip ? O.weatherChip(false) : '') + '<button class="searchbtn" data-act="focus" title="Start a focus session">' + I.focus + 'Focus</button><button class="searchbtn" data-act="search">' + I.search + 'Search<span class="kbd">Ctrl K</span></button>' + syncChip() + '</div>';
+    page.className = 'page' + (['summary', 'settings', 'dictionary', 'notes'].indexOf(O.ui.view) >= 0 && !O.ui.area ? ' wide' : '');
     page.innerHTML = head + v;
+    var pillHost = $('#focuspillhost');
+    if (!pillHost) { pillHost = document.createElement('div'); pillHost.id = 'focuspillhost'; $('#capture').insertBefore(pillHost, $('#capture').firstChild); }
+    pillHost.innerHTML = O.focusPill ? O.focusPill() : '';
+    var cb = $('#capbar'); if (cb) cb.classList.toggle('onnotes', O.ui.view === 'notes');
     if (key !== lastView) { sc.scrollTop = 0; lastView = key; } else sc.scrollTop = keep;
     var dq = $('#dictq');
     if (dq && O.ui.dictFocus) { dq.focus(); dq.setSelectionRange(dq.value.length, dq.value.length); }
@@ -56,7 +62,9 @@
   }
 
   O.go = function (view) {
+    if (O.ui.view === 'notes' && view !== 'notes' && O.ui.capMode === 'note' && O.setCapMode) O.setCapMode('task');
     O.ui.view = view; O.ui.area = null; O.ui.sub = null;
+    if (view === 'notes' && O.setCapMode) O.setCapMode('note');
     closeDrawer();
     O.render();
     if (view === 'summary') maybeWriteSummary(false);
@@ -71,6 +79,7 @@
 
   // ---------- toast & undo ----------
   var toastTimer = null;
+  O.openTaskById = function (id) { openTask(id); };
   O.toast = function (msg, opts) {
     opts = opts || {};
     var old = $('.toast');
@@ -95,7 +104,7 @@
   O.sheet = function (html, opts) {
     opts = opts || {};
     var scrim = document.createElement('div');
-    scrim.className = 'scrim' + (opts.center ? ' center' : '');
+    scrim.className = 'scrim' + (opts.center ? ' center' : '') + (opts.full ? ' full' : '');
     scrim.innerHTML = opts.raw ? html : '<div class="sheet" role="dialog">' + (O.ui.narrow ? '<div class="grabber"></div>' : '') + html + '</div>';
     scrim.addEventListener('mousedown', function (e) { if (e.target === scrim) scrim._down = true; });
     scrim.addEventListener('click', function (e) { if (e.target === scrim && scrim._down !== false) O.closeSheet(); });
@@ -161,9 +170,10 @@
       }).join('') + '</select><select class="inp" id="dt-repeat" style="flex:1;min-width:130px">' +
       [['', 'Doesn\'t repeat'], ['daily', 'Every day'], ['workdays', 'Workdays'], ['weekly', 'Every week'], ['monthly', 'Every month'], ['yearly', 'Every year']].map(function (o) { return '<option value="' + o[0] + '"' + (rep === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>' +
       '<div class="field"><div class="row2"><button class="chip' + (t.priority ? ' red' : '') + '" id="dt-urgent">' + (t.priority ? 'Urgent ✓' : 'Mark urgent') + '</button><input class="inp" id="dt-person" placeholder="@ Person (optional)" value="' + esc(t.person || '') + '" style="height:34px;font-size:13px"></div></div>' +
-      '<div class="field"><label for="dt-notes">Notes</label><textarea class="inp" id="dt-notes" placeholder="Details, links, who asked…">' + esc(t.notes || '') + '</textarea></div>' +
+      '<div class="field"><label for="dt-notes">Description</label><textarea class="inp" id="dt-notes" placeholder="Details, links, who asked…">' + esc(t.notes || '') + '</textarea></div>' +
       (t.original && t.original !== t.title ? '<div class="field"><div class="flabel">' + (t.source === 'share' ? 'Original message' : 'What you said') + '</div><div class="shared" style="font-size:13px">' + esc(t.original) + '</div></div>' : '') +
-      '<div style="display:flex;justify-content:space-between;margin-top:18px"><button class="btn danger" data-del>' + I.trash + ' Delete</button><button class="btn line" data-toggle>' + (t.done ? 'Mark not done' : 'Mark done') + '</button></div>';
+      (t.noteId && O.note(t.noteId) ? '<div class="field"><button class="chip" data-opennote="' + esc(t.noteId) + '">🔗 From note “' + esc(trim(O.note(t.noteId).title, 40)) + '”</button></div>' : '') +
+      '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:18px"><button class="btn danger" data-del>' + I.trash + ' Delete</button><span style="display:flex;gap:8px">' + (t.done ? '' : '<button class="btn line" data-focus>' + I.focus + ' Focus</button>') + '<button class="btn line" data-toggle>' + (t.done ? 'Mark not done' : 'Mark done') + '</button></span></div>';
     var sc = O.sheet(html);
     var st = { company: t.company, department: t.department, priority: t.priority };
     var ta = $('#dt-title', sc);
@@ -200,6 +210,8 @@
       if (b.id === 'dt-urgent') { st.priority = st.priority ? 0 : 1; b.className = 'chip' + (st.priority ? ' red' : ''); b.textContent = st.priority ? 'Urgent ✓' : 'Mark urgent'; return; }
       if (b.hasAttribute('data-del')) { var snap = O.snapshot([id], 'delete'); O.remove(id); O.closeSheet(); O.render(); O.toast('Task deleted', { undo: snap }); return; }
       if (b.hasAttribute('data-toggle')) { O.closeSheet(); toggleDone(id); return; }
+      if (b.hasAttribute('data-focus')) { O.closeSheet(); O.focusSheet(id); return; }
+      if (b.hasAttribute('data-opennote')) { var nid = b.getAttribute('data-opennote'); closeAllSheets(); O.openNote(nid); return; }
       if (b.hasAttribute('data-save')) save();
     });
     function save() {
@@ -300,7 +312,10 @@
     { c: '/area', d: 'Change a task\'s area', ex: '/area printer orderq' },
     { c: '/dump', d: 'Start brain-dump mode', ex: '/dump' },
     { c: '/search', d: 'Search everything', ex: '/search yak' },
-    { c: '/summary', d: 'Open today\'s summary', ex: '/summary' }
+    { c: '/summary', d: 'Open today\'s summary', ex: '/summary' },
+    { c: '/note', d: 'Save a note instead of a task', ex: '/note idea for the eSrijana homepage' },
+    { c: '/paste', d: 'Make a task from a copied message', ex: '/paste' },
+    { c: '/focus', d: 'Start a focus session', ex: '/focus taaza report' }
   ];
   function capInput() {
     var inp = $('#cap'), v = inp.value, bar = $('#capbar');
@@ -320,6 +335,8 @@
     }
     if (old) old.remove();
     if (v.trim().length < 3) return;
+    if (O.ui.capMode === 'note' || /^note\s*:/i.test(v)) { bar.insertAdjacentHTML('afterbegin', '<div class="preview"><span class="pt" style="font-family:var(--hand)">✎ New note</span><span style="font-size:11px;color:var(--faint);margin-left:auto;white-space:nowrap">Enter to save</span></div>'); return; }
+    if (looksShared(v) && v.length > 140) { bar.insertAdjacentHTML('afterbegin', '<div class="preview"><span class="pt">Looks like a copied message</span><span class="chip">AI will read it</span><span style="font-size:11px;color:var(--faint);margin-left:auto;white-space:nowrap">Enter to review</span></div>'); pastedLong = true; return; }
     var tasks = O.splitLocal(v);
     if (!tasks.length) return;
     var t = tasks[0], chips = '';
@@ -378,6 +395,9 @@
       if (list.length) { $('#cap').value = list[slashIndex] ? list[slashIndex].c + ' ' : list[0].c + ' '; capInput(); return true; }
       O.toast('Unknown command'); return false;
     }
+    if (word === '/paste') { clearCap(); pasteFlow(); return true; }
+    if (word === '/note') { var nt = v.replace(/^\/note\s*/i, ''); clearCap(); if (nt.trim()) O.createNote(nt, 'type'); else setCapMode('note'); return true; }
+    if (word === '/focus') { var fq = v.replace(/^\/focus\s*/i, '').trim(), ft = fq ? findTask(fq) : null; clearCap(); O.focusSheet(ft ? ft.id : null); return true; }
     if (v.trim() === word && ['/dump', '/summary', '/search'].indexOf(word) < 0) { $('#cap').value = word + ' '; capInput(); return true; }
     var p = slashParse(v);
     if (word === '/dump') { clearCap(); startVoice('dump'); return true; }
@@ -411,11 +431,64 @@
   function capSubmit() {
     var inp = $('#cap'), v = inp.value;
     if (!v.trim()) return;
+    if (/^\/note\b/i.test(v)) { var nt = v.replace(/^\/note\s*/i, ''); inp.value = ''; capInput(); if (nt.trim()) O.createNote(nt, 'type'); else setCapMode('note'); return; }
+    if (/^\/paste\b/i.test(v)) { inp.value = ''; capInput(); pasteFlow(); return; }
     if (v.charAt(0) === '/') { runSlash(v); return; }
     inp.value = '';
     capInput();
+    if (O.ui.capMode === 'note' || /^note\s*:/i.test(v)) { O.createNote(v.replace(/^note\s*:\s*/i, ''), 'type'); return; }
+    if (pastedLong && looksShared(v)) { pastedLong = false; O.submitText(v, 'share'); return; }
+    pastedLong = false;
     O.submitText(v, 'type');
   }
+  // Long, chat-like text (copied from WhatsApp, email…) is treated like a shared message: AI reads it and you review the task.
+  var pastedLong = false;
+  function looksShared(v) {
+    v = String(v || '');
+    return v.length > 140 || /\n/.test(v) || /^\[?\d{1,2}[\/.:]\d{1,2}/.test(v) || /\b\d{1,2}:\d{2}\s*(am|pm)?\s*[-–]\s*\S/i.test(v) || /^[^\n:]{2,30}:\s/.test(v) && v.length > 60;
+  }
+  function readClipboard() {
+    var t = '';
+    try { t = A().getClipboard() || ''; } catch (e) { }
+    if (t) return Promise.resolve(t);
+    try { if (navigator.clipboard && navigator.clipboard.readText) return navigator.clipboard.readText().catch(function () { return ''; }); } catch (e) { }
+    return Promise.resolve('');
+  }
+  function pasteFlow() {
+    readClipboard().then(function (t) {
+      t = String(t || '').trim();
+      if (!t) { O.toast('Nothing copied yet. In WhatsApp, long-press the message → Copy, then tap Paste.', { ms: 5000 }); return; }
+      lastClip = t;
+      if (O.ui.capMode === 'note') { O.createNote(t, 'share'); return; }
+      O.submitText(t, 'share');
+    });
+  }
+  O.pasteFlow = pasteFlow;
+  // When Orbit opens with a fresh message on the clipboard, offer to use it (once per copied text).
+  var lastClip = null;
+  function offerClipboard() {
+    if (O.ui.setup || sheetStack.length || V) return;
+    var t = '';
+    try { t = A().getClipboard() || ''; } catch (e) { return; }
+    t = String(t).trim();
+    if (lastClip === null) { try { lastClip = localStorage.getItem('orbit-clip') || ''; } catch (e) { lastClip = ''; } }
+    if (!t || t === lastClip || t.length < 12 || t.length > 4000 || /^https?:\/\/\S+$/.test(t)) return;
+    lastClip = t;
+    try { localStorage.setItem('orbit-clip', t); } catch (e) { }
+    O.toast('Use the copied message? “' + trim(t.replace(/\s+/g, ' '), 48) + '”', { action: 'Make task', onAction: function () { O.submitText(t, 'share'); }, ms: 7000 });
+  }
+  function setCapMode(m) {
+    O.ui.capMode = m === 'note' ? 'note' : 'task';
+    var bar = $('#capbar'); if (!bar) return;
+    $$('[data-capmode]', bar).forEach(function (b) { var on = b.getAttribute('data-capmode') === O.ui.capMode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    bar.classList.toggle('notemode', O.ui.capMode === 'note');
+    var inp = $('#cap');
+    inp.placeholder = O.ui.capMode === 'note' ? 'Jot an idea, or tap the mic' : 'Type a task, or tap the mic';
+    $('label[for=cap]', bar).textContent = O.ui.capMode === 'note' ? 'New note' : 'New task';
+    $('#mic').setAttribute('aria-label', O.ui.capMode === 'note' ? 'Speak a note' : 'Speak a task (hold for brain dump)');
+    capInput();
+  }
+  O.setCapMode = setCapMode;
 
   // ---------- the AI pipeline ----------
   // Simple, clearly-understood input is saved instantly from the on-device parser; anything else is saved
@@ -439,7 +512,8 @@
     var ids = O.addTasks(parsed, source);
     var snap = { items: [], extra: ids };
     O.haptic('success');
-    var simple = isSimple(text, parsed);
+    // Spoken input usually carries extra detail worth a description, so only very short voice tasks skip the AI.
+    var simple = isSimple(text, parsed) && !(source === 'voice' && text.trim().split(/\s+/).length > 7);
     if (simple || !hasKeys() || !O.online()) {
       O.render();
       var t0 = O.get(ids[0]);
@@ -451,7 +525,7 @@
     }
     ids.forEach(function (id) { O.ui.sorting[id] = true; });
     O.render();
-    O.organize(text, 'text').then(function (res) {
+    O.organize(text, 'text', ids).then(function (res) {
       ids.forEach(function (id) { delete O.ui.sorting[id]; });
       if (!res.ok) {
         O.render();
@@ -482,7 +556,7 @@
     });
     for (var j = tasks.length; j < ids.length; j++) { var t = O.get(ids[j]); if (t) { t.deleted = true; t.updated = Date.now(); } }
     O.save();
-    var dupTask = tasks.filter(function (t) { return t.duplicateOf && O.get(t.duplicateOf) && !O.get(t.duplicateOf).done; })[0];
+    var dupTask = tasks.filter(function (t) { return t.duplicateOf && ids.indexOf(t.duplicateOf) < 0 && newIds.indexOf(t.duplicateOf) < 0 && O.get(t.duplicateOf) && !O.get(t.duplicateOf).done; })[0];
     if (dupTask) O.ui.dup = { existing: dupTask.duplicateOf, added: newIds[tasks.indexOf(dupTask)] };
     O.render();
     var first = O.get(newIds[0]);
@@ -647,8 +721,8 @@
     V = { mode: mode || 'task', started: 0, text: '', levels: [], stopping: false };
     var el = document.createElement('div');
     el.className = 'voice';
-    el.innerHTML = '<div class="vp" role="dialog" aria-label="Listening"><div class="vtop"><span class="rec"><i></i><span id="v-time">Starting…</span></span><span>' + (V.mode === 'dump' ? 'Brain dump · talk freely' : (s.groqKey ? 'Groq Whisper · live' : 'Gemini')) + '</span></div>' +
-      '<div class="words" id="v-words"><span class="soft">' + (V.mode === 'dump' ? 'Say everything on your mind. Orbit will split it into tasks.' : 'Listening… say a task, or several.') + '</span></div>' +
+    el.innerHTML = '<div class="vp" role="dialog" aria-label="Listening"><div class="vtop"><span class="rec"><i></i><span id="v-time">Starting…</span></span><span>' + (V.mode === 'dump' ? 'Brain dump · talk freely' : V.mode === 'note' ? 'New note · talk freely' : V.mode === 'append' ? 'Adding to your note' : (s.groqKey ? 'Groq Whisper · live' : 'Gemini')) + '</span></div>' +
+      '<div class="words" id="v-words"><span class="soft">' + (V.mode === 'dump' ? 'Say everything on your mind. Orbit will split it into tasks.' : V.mode === 'note' ? 'Say your idea. Orbit gives it a title and keeps your words.' : V.mode === 'append' ? 'Say what to add.' : 'Listening… say a task, or several.') + '</span></div>' +
       '<div class="note" id="v-note">Take your time. Pause as long as you like.</div>' +
       '<div class="wave" id="v-wave">' + new Array(28).join('<i></i>') + '</div>' +
       '<div class="vbtns"><button class="cancel" id="v-cancel">Cancel</button><button class="done" id="v-done">' + svgCheck() + 'Done</button></div></div>';
@@ -709,8 +783,9 @@
     if (!O.S().apiKey) { O.toast(error === 'nokey' ? 'Voice needs a Groq or Gemini key' : 'Groq: ' + error, { ms: 4000 }); return; }
     O.ui.aiNote = 'Groq ' + (error === 'nokey' ? 'isn\'t set up' : 'didn\'t answer') + ', so Gemini is listening to your recording…';
     O.render();
-    O.audioToTasks('last', mode).then(function (res) {
+    O.audioToTasks('last', mode === 'note' || mode === 'append' ? 'dump' : mode).then(function (res) {
       O.ui.aiNote = '';
+      if ((mode === 'note' || mode === 'append') && res.ok && res.transcript) { if (mode === 'append') O.voiceAppend(res.transcript); else O.createNote(res.transcript, 'voice', { seconds: seconds }); return; }
       if (!res.ok) {
         if (res.kind === 'offline') return queueRecording();
         queueRecording(true);
@@ -721,6 +796,8 @@
     });
   };
   function voiceText(text, mode, seconds) {
+    if (mode === 'note') return O.createNote(text, 'voice', { seconds: seconds });
+    if (mode === 'append') return O.voiceAppend(text);
     if (mode === 'dump' || seconds > 75) return O.submitText(text, 'voice', { mode: 'dump', seconds: seconds });
     O.submitText(text, 'voice');
   }
@@ -732,7 +809,7 @@
       return reviewWithTasks(transcript, res, seconds);
     }
     var ids = O.addTasks(res.tasks.map(function (t) { t.original = transcript; t.inbox = !t.confident || (!t.due && !t.company); return t; }), 'voice');
-    var dupT = res.tasks.filter(function (t) { return t.duplicateOf && O.get(t.duplicateOf); })[0];
+    var dupT = res.tasks.filter(function (t) { return t.duplicateOf && ids.indexOf(t.duplicateOf) < 0 && O.get(t.duplicateOf) && !O.get(t.duplicateOf).done; })[0];
     if (dupT) O.ui.dup = { existing: dupT.duplicateOf, added: ids[res.tasks.indexOf(dupT)] };
     O.haptic('success');
     O.render();
@@ -781,6 +858,7 @@
   };
 
   // ---------- summary ----------
+  O.writeSummary = function (force) { maybeWriteSummary(force); };
   function maybeWriteSummary(force) {
     var s = O.S(), key = O.dayKey(), have = O.data.summaries[key];
     var after = O.minutesOf(Date.now()) >= O.hm(s.summaryTime) - 60;
@@ -793,7 +871,7 @@
     O.ask(P.summaryPrompt(facts), { timeout: 20000 }).then(function (r) {
       O.ui.summaryBusy = false;
       if (r.ok) {
-        try { var text = P.parseSummary(r.body); if (text) O.data.summaries[key] = { text: text, at: Date.now(), via: r.via, done: facts.done.length, open: facts.still_open.length }; O.save(); }
+        try { var sm = P.parseSummary(r.body); if (sm.text) O.data.summaries[key] = { text: sm.text, wins: sm.wins, slipped: sm.slipped, tomorrow: sm.tomorrow, at: Date.now(), via: r.via, done: facts.done.length, open: facts.still_open.length }; O.save(); }
         catch (e) { O.toast('The summary came back garbled. Try again.'); }
       } else O.toast(O.friendlyError(r.kind) + '. Try again in a moment.');
       if (O.ui.view === 'summary') O.render();
@@ -827,7 +905,12 @@
     var fixed = P.applyFixes(q, O.S().fixes);
     var qWords = norm(fixed).split(' ').filter(Boolean);
     if (!qWords.length) return [];
-    var groups = { tasks: [], notes: [], shared: [], done: [], dict: [], settings: [] };
+    var groups = { tasks: [], notes: [], shared: [], done: [], dict: [], settings: [], mynotes: [] };
+    O.notes().forEach(function (n) {
+      var txt = n.title + ' ' + n.body + ' ' + (n.raw || '') + ' ' + (n.area || '');
+      if (matches(txt, qWords)) groups.mynotes.push({ n: n, kind: 'mynote', snip: matches(n.title, qWords) ? O.notePreview(n) : snippet(n.body + ' ' + (n.raw || ''), qWords) });
+    });
+    groups.mynotes.sort(function (a, b) { return b.n.created - a.n.created; });
     O.all().forEach(function (t) {
       var inTitle = matches(t.title + ' ' + (t.company || '') + ' ' + (t.department || '') + ' ' + (t.person || ''), qWords);
       if (inTitle) { (t.done ? groups.done : groups.tasks).push({ t: t, kind: t.done ? 'done' : 'task' }); return; }
@@ -836,10 +919,10 @@
     });
     O.S().fixes.forEach(function (f, i) { if (matches(f.to + ' ' + f.from.join(' '), qWords)) groups.dict.push({ fix: f, i: i, kind: 'dict' }); });
     O.S().areas.forEach(function (a) { if (matches(a.name + ' ' + a.subs.join(' '), qWords)) groups.dict.push({ area: a, kind: 'area' }); });
-    [['Groq key', 'keyGroq'], ['Gemini key', 'keyGemini'], ['Evening summary time', 'settings'], ['Quiet hours', 'settings'], ['Default reminder', 'settings'], ['Context file', 'editContext'], ['Backup export import', 'settings'], ['Dark mode appearance theme', 'settings'], ['Speaking language Nepali', 'settings']].forEach(function (x) { if (matches(x[0], qWords)) groups.settings.push({ label: x[0], act: x[1], kind: 'setting' }); });
+    [['Groq key', 'keyGroq'], ['Gemini key', 'keyGemini'], ['Evening summary time', 'settings'], ['Quiet hours', 'settings'], ['Default reminder', 'settings'], ['Context file', 'editContext'], ['Backup export import', 'settings'], ['Dark mode appearance theme', 'settings'], ['Speaking language Nepali', 'settings'], ['Notes font paper handwriting', 'settings'], ['Weather city celsius fahrenheit', 'settings'], ['Focus mode timer', 'settings']].forEach(function (x) { if (matches(x[0], qWords)) groups.settings.push({ label: x[0], act: x[1], kind: 'setting' }); });
     groups.tasks.sort(function (a, b) { return (a.t.due || 9e15) - (b.t.due || 9e15); });
     groups.done.sort(function (a, b) { return (b.t.doneAt || 0) - (a.t.doneAt || 0); });
-    return [['Tasks', groups.tasks], ['Inside notes', groups.notes], ['Shared messages & what you said', groups.shared], ['Done', groups.done.slice(0, 15)], ['Dictionary & areas', groups.dict], ['Settings', groups.settings]].filter(function (g) { return g[1].length; });
+    return [['Tasks', groups.tasks], ['Notes', groups.mynotes.slice(0, 12)], ['Inside task descriptions', groups.notes], ['Shared messages & what you said', groups.shared], ['Done', groups.done.slice(0, 15)], ['Dictionary & areas', groups.dict], ['Settings', groups.settings]].filter(function (g) { return g[1].length; });
   }
   function snippet(text, qWords) {
     var t = String(text).replace(/\s+/g, ' '), low = t.toLowerCase(), at = -1;
@@ -862,9 +945,9 @@
         h += '<div class="gl">' + g[0] + '</div>';
         g[1].forEach(function (r) {
           var i = flat.length; flat.push(r);
-          var icon = r.kind === 'task' ? I.task : r.kind === 'done' ? I.done : r.kind === 'note' ? I.note : r.kind === 'msg' ? I.msg : r.kind === 'setting' ? I.settings : I.dict;
-          var color = r.t ? O.color(r.t.company) : r.area ? r.area.color : 'var(--violet)';
-          var t1 = r.t ? r.t.title : r.fix ? r.fix.to : r.area ? r.area.name : r.label;
+          var icon = r.kind === 'mynote' ? I.pen : r.kind === 'task' ? I.task : r.kind === 'done' ? I.done : r.kind === 'note' ? I.note : r.kind === 'msg' ? I.msg : r.kind === 'setting' ? I.settings : I.dict;
+          var color = r.n ? O.color(r.n.area) : r.t ? O.color(r.t.company) : r.area ? r.area.color : 'var(--violet)';
+          var t1 = r.n ? r.n.title : r.t ? r.t.title : r.fix ? r.fix.to : r.area ? r.area.name : r.label;
           var t2 = r.snip ? r.snip : r.t ? [O.areaLabel(r.t), r.t.done ? 'Finished ' + O.fmtDay(r.t.doneAt) : O.fmtWhen(r.t)].filter(Boolean).join(' · ') : r.fix ? 'Dictionary word · also heard as ' + r.fix.from.slice(0, 3).join(', ') : r.area ? 'Area · ' + r.area.subs.join(', ') : 'Settings';
           h += '<button class="hit' + (i === sel ? ' on' : '') + '" data-i="' + i + '"><span style="color:' + esc(color) + ';flex:none">' + icon + '</span><div style="flex:1;min-width:0"><div class="ht">' + highlight(t1, qWords) + '</div><div class="hs">' + highlight(t2, qWords) + '</div></div>' + (i === sel ? '<span class="kbd">Enter</span>' : '') + '</button>';
         });
@@ -875,7 +958,8 @@
       var r = flat[i];
       if (!r) return;
       O.closeSheet();
-      if (r.t) openTask(r.t.id);
+      if (r.n) O.openNote(r.n.id);
+      else if (r.t) openTask(r.t.id);
       else if (r.fix) { O.go('dictionary'); editWord(r.i); }
       else if (r.area) { O.ui.area = r.area.name; O.ui.sub = null; O.ui.view = 'area'; O.render(); }
       else if (r.act === 'keyGroq') { O.go('settings'); editKey('groq'); }
@@ -1071,7 +1155,7 @@
   function gestureStart(e) {
     if (G || V) return;
     var card = e.target.closest('.task');
-    if (!card || e.target.closest('.check') || e.target.closest('.time') || card.closest('.scrim')) return;
+    if (!card || e.target.closest('.check') || e.target.closest('.time') || card.closest('.scrim') || e.target.closest('[data-sn]')) return;
     if (e.type === 'mousedown' && e.button !== 0) return;
     var inTimeline = !!card.closest('#timeline');
     var p = pointFrom(e);
@@ -1086,7 +1170,7 @@
     var dx = p.x - G.x0, dy = p.y - G.y0;
     if (G.mode === 'pending') {
       if (G.touch) {
-        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.4) { clearTimeout(G.timer); G.mode = 'swipe'; }
+        if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.3) { clearTimeout(G.timer); G.mode = 'swipe'; }
         else if (Math.abs(dy) > 10 || Math.abs(dx) > 12) { clearTimeout(G.timer); G = null; return; }
       } else if (G.timeline && Math.hypot(dx, dy) > 5) { beginDrag(); }
       else if (Math.hypot(dx, dy) > 5) { G = null; return; }
@@ -1191,51 +1275,92 @@
     if (O.fmtWhen(nt) !== oldWhen || O.isCarried(t)) O.toast('Moved to ' + (d.mins == null ? 'Anytime' : O.fmtTime(nt.due)), { undo: snap });
     maybeAskNotify(nt);
   }
+  // Swipe: the card follows the finger on the compositor (transform only); left opens snooze buttons that react on touch-up.
+  var openSwipe = null;
+  function closeOpenSwipe(instant) {
+    var o = openSwipe; if (!o) return false;
+    openSwipe = null;
+    document.removeEventListener('touchstart', o.outside, true);
+    document.removeEventListener('mousedown', o.outside, true);
+    o.card.style.transition = instant ? 'none' : 'transform .18s cubic-bezier(.2,.8,.2,1)';
+    o.card.style.transform = '';
+    setTimeout(function () { unwrap(o.card, o.wrap); }, instant ? 0 : 190);
+    return true;
+  }
+  O.closeOpenSwipe = closeOpenSwipe;
+  function unwrap(card, wrap) { if (wrap && wrap.parentNode) { wrap.parentNode.insertBefore(card, wrap); wrap.remove(); } card.style.transition = ''; card.style.willChange = ''; }
   function moveSwipe(dx) {
     var g = G;
+    if (!g.wrap && openSwipe && openSwipe.card === g.card) {
+      // dragging a card whose buttons are already open: continue from the open position
+      var os = openSwipe; openSwipe = null;
+      document.removeEventListener('touchstart', os.outside, true); document.removeEventListener('mousedown', os.outside, true);
+      g.wrap = os.wrap; g.bg = os.wrap.firstChild; g.base = -SNOOZE_W; g.last = []; g.dir = -1;
+      g.card.style.transition = 'none'; g.card.style.willChange = 'transform';
+    }
     if (!g.wrap) {
+      if (openSwipe) closeOpenSwipe(true);
       var wrap = document.createElement('div');
       wrap.className = 'swipewrap';
-      g.card.parentNode.insertBefore(wrap, g.card);
       wrap.innerHTML = '<div class="swipebg right">' + svgCheck() + ' Done</div>';
+      g.card.parentNode.insertBefore(wrap, g.card);
       wrap.appendChild(g.card);
       g.wrap = wrap;
+      g.bg = wrap.firstChild;
+      g.card.style.transition = 'none';
+      g.card.style.willChange = 'transform';
+      g.base = 0;
+      g.last = []; g.dir = 0;
     }
-    var bg = g.wrap.querySelector('.swipebg');
-    if (dx > 0 && !bg.classList.contains('right')) { bg.className = 'swipebg right'; bg.innerHTML = svgCheck() + ' Done'; }
-    if (dx < 0 && !bg.classList.contains('left')) { bg.className = 'swipebg left'; bg.innerHTML = '<button data-sn="hour">+1 hr</button><button data-sn="tonight">Tonight</button><button class="pri" data-sn="tomorrow">Tmrw</button>'; }
-    g.card.style.transition = 'none';
-    g.card.style.transform = 'translateX(' + (dx < 0 ? Math.max(dx, -200) : dx) + 'px)';
+    var x = g.base + dx;
+    var dir = x > 0 ? 1 : -1;
+    if (dir !== g.dir) {
+      g.dir = dir;
+      if (dir > 0) { g.bg.className = 'swipebg right'; g.bg.innerHTML = svgCheck() + ' Done'; }
+      else { g.bg.className = 'swipebg left'; g.bg.innerHTML = '<button data-sn="hour">+1 hr</button><button data-sn="tonight">Tonight</button><button class="pri" data-sn="tomorrow">Tmrw</button>'; }
+    }
+    // gentle resistance past the buttons
+    if (x < -SNOOZE_W) x = -SNOOZE_W + (x + SNOOZE_W) * 0.35;
+    g.card.style.transform = 'translate3d(' + x + 'px,0,0)';
+    g.bg.classList.toggle('armed', dir > 0 && x > g.card.offsetWidth * 0.33);
+    g.last.push({ x: x, t: Date.now() }); if (g.last.length > 5) g.last.shift();
   }
+  var SNOOZE_W = 188;
   function endSwipe(dx) {
-    var card = G.card, wrap = G.wrap, id = G.id, w = card.offsetWidth;
-    card.style.transition = '';
-    if (dx > w * 0.33) { card.style.transform = 'translateX(' + w + 'px)'; setTimeout(function () { toggleDone(id); }, 160); return; }
-    if (dx < -70 && wrap) {
-      card.style.transform = 'translateX(-188px)';
+    var g = G, card = g.card, wrap = g.wrap, id = g.id, w = card.offsetWidth;
+    if (!wrap) return;
+    var x = (g.base || 0) + dx, v = 0;
+    if (g.last && g.last.length > 1) { var a = g.last[0], b = g.last[g.last.length - 1]; v = (b.x - a.x) / Math.max(1, b.t - a.t); }
+    card.style.transition = 'transform .18s cubic-bezier(.2,.8,.2,1)';
+    if (x > w * 0.33 || (v > 0.6 && x > 40)) { card.style.transform = 'translate3d(' + w + 'px,0,0)'; setTimeout(function () { toggleDone(id); }, 150); return; }
+    if (x < -60 || (v < -0.4 && x < -20)) {
+      card.style.transform = 'translate3d(-' + SNOOZE_W + 'px,0,0)';
       O.haptic('tick');
-      var close = function (ev) {
-        if (wrap.contains(ev.target) && ev.target.closest('[data-sn]')) return;
-        document.removeEventListener('touchstart', close, true);
-        card.style.transform = '';
-        setTimeout(function () { if (wrap.parentNode) { wrap.parentNode.insertBefore(card, wrap); wrap.remove(); } }, 220);
-      };
-      setTimeout(function () { document.addEventListener('touchstart', close, true); }, 0);
-      wrap.querySelector('.swipebg').onclick = function (ev) {
-        var b = ev.target.closest('[data-sn]');
-        if (!b) return;
-        document.removeEventListener('touchstart', close, true);
+      var bg = wrap.firstChild;
+      var o = { card: card, wrap: wrap, id: id };
+      o.outside = function (ev) { if (wrap.contains(ev.target) && ev.target.closest('[data-sn]')) return; if (ev.target.closest('.task') === card) return; closeOpenSwipe(); };
+      openSwipe = o;
+      setTimeout(function () { document.addEventListener('touchstart', o.outside, true); document.addEventListener('mousedown', o.outside, true); }, 0);
+      var fire = function (ev) {
+        var btn = ev.target.closest('[data-sn]');
+        if (!btn || o.fired) return;
+        ev.preventDefault(); ev.stopPropagation();
+        o.fired = true;
+        openSwipe = null;
+        document.removeEventListener('touchstart', o.outside, true);
+        document.removeEventListener('mousedown', o.outside, true);
         var snap = O.snapshot([id], 'snooze');
-        O.snooze(id, b.getAttribute('data-sn'));
+        O.snooze(id, btn.getAttribute('data-sn'));
         O.haptic('success');
         O.render();
-        var nt = O.get(id);
-        O.toast('Snoozed to ' + O.fmtWhen(nt), { undo: snap });
+        O.toast('Snoozed to ' + O.fmtWhen(O.get(id)), { undo: snap });
       };
+      bg.addEventListener('touchend', fire);
+      bg.addEventListener('click', fire);
       return;
     }
     card.style.transform = '';
-    setTimeout(function () { if (wrap && wrap.parentNode) { wrap.parentNode.insertBefore(card, wrap); wrap.remove(); } }, 220);
+    setTimeout(function () { unwrap(card, wrap); }, 190);
   }
 
   // ---------- mic button: tap = speak, hold = brain dump ----------
@@ -1243,15 +1368,17 @@
   function micDown(e) {
     e.preventDefault();
     if (V) { stopVoice(); micHold = null; return; }
-    micHold = setTimeout(function () { micHold = 'dump'; startVoice('dump'); }, 550);
+    micHold = setTimeout(function () { micHold = 'dump'; startVoice(micNoteMode() ? 'note' : 'dump'); }, 550);
   }
   function micUp(e) {
     e.preventDefault();
     if (micHold === 'dump' || micHold == null) { micHold = null; return; }
     clearTimeout(micHold);
     micHold = null;
-    startVoice('task');
+    startVoice(micNoteMode() ? 'note' : 'task');
   }
+  function micNoteMode() { return O.ui.capMode === 'note' || (O.ui.view === 'notes' && O.S().notesMicNote !== false); }
+  O.startVoice = function (m) { startVoice(m); };
 
   // ---------- click handling ----------
   function onClick(e) {
@@ -1261,8 +1388,11 @@
     var act = el.getAttribute('data-act'), card = el.closest('.task'), id = card && card.getAttribute('data-id');
     switch (act) {
       case 'go': O.go(el.getAttribute('data-view')); break;
+      case 'subsToggleNoop': break;
       case 'area': O.ui.area = el.getAttribute('data-area'); O.ui.sub = el.getAttribute('data-sub') || null; O.ui.view = 'area'; closeDrawer(); O.render(); break;
       case 'menu': openDrawer(); break;
+      default: if (O.extraAct) O.extraAct(act, el, e); break;
+      case 'subsToggle': { var an = el.getAttribute('data-area'), ss = O.S(); ss.areasOpen = ss.areasOpen || {}; ss.areasOpen[an] = !ss.areasOpen[an]; O.save(); O.render(); } break;
       case 'search': closeDrawer(); openSearch(); break;
       case 'done': toggleDone(id, card); break;
       case 'open': openTask(id); break;
@@ -1292,7 +1422,13 @@
       case 'theme': O.S().theme = el.getAttribute('data-k'); O.save(); O.applyTheme(); O.render(); break;
       case 'allowNotify': try { A().requestNotify(); if (A().canNotify()) O.toast('Notifications are on', { tick: true }); else setTimeout(function () { try { if (!A().canNotify()) A().openAppSettings(); } catch (x) { } }, 1500); } catch (x) { } break;
       case 'exactAlarms': try { if (A().exactAlarmsAllowed()) O.toast('Exact times are allowed', { tick: true }); else A().openExactAlarmSettings(); } catch (x) { } break;
-      case 'testReminder': try { A().testReminder(); O.toast('A test reminder will ring in 10 seconds'); } catch (x) { } break;
+      case 'testReminder': {
+        var tr = 'ok';
+        try { tr = A().testReminder(); } catch (x) { }
+        if (tr === 'noperm') { O.toast('Allow notifications first, so reminders can appear', { action: 'Allow', onAction: function () { try { A().requestNotify(); setTimeout(function () { try { if (!A().canNotify()) A().openAppSettings(); } catch (y) { } }, 1500); } catch (y) { } }, ms: 6000 }); }
+        else if (tr === 'off') { O.toast('Orbit\'s notifications are turned off in Android settings', { action: 'Open', onAction: function () { try { A().openAppSettings(); } catch (y) { } }, ms: 6000 }); }
+        else O.toast('A test reminder will ring in 10 seconds. You can lock the phone.');
+      } break;
       case 'battery': try { A().openBatterySettings(); } catch (x) { } break;
       case 'backupNow': { var r = 'ok'; try { r = A().backupNow(); } catch (x) { } O.toast(r === 'ok' ? 'Backed up to Downloads/Orbit' : 'Backup failed: ' + r); O.render(); } break;
       case 'exportData': { var copy = O.clone(O.data); copy.settings.apiKey = ''; copy.settings.groqKey = ''; exportKind = 'data'; try { A().exportFile('orbit-backup-' + O.dayKey() + '.json', 'application/json', JSON.stringify(copy, null, 1)); } catch (x) { } } break;
@@ -1365,11 +1501,21 @@
     mic.addEventListener('mouseup', function (e) { if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return; micUp(e); });
     $('#capbar').addEventListener('submit', function (e) { e.preventDefault(); capSubmit(); });
     $('#capbar').addEventListener('click', function (e) {
+      var m = e.target.closest('[data-capmode]');
+      if (m) { setCapMode(m.getAttribute('data-capmode')); $('#cap').focus(); return; }
+      if (e.target.closest('#pastebtn')) { pasteFlow(); return; }
       var b = e.target.closest('[data-slash]');
-      if (b) { var c = b.getAttribute('data-slash'); $('#cap').value = c + ' '; $('#cap').focus(); capInput(); if (c === '/dump' || c === '/summary') runSlash(c); }
+      if (b) { var c = b.getAttribute('data-slash'); $('#cap').value = c + ' '; $('#cap').focus(); capInput(); if (['/dump', '/summary', '/paste', '/focus'].indexOf(c) >= 0) runSlash(c); }
     });
+    cap.addEventListener('paste', function (e) {
+      var t = '';
+      try { t = (e.clipboardData || window.clipboardData).getData('text'); } catch (x) { }
+      if (t && looksShared(t) && O.ui.capMode !== 'note' && !cap.value.trim()) { e.preventDefault(); lastClip = t; O.submitText(t, 'share'); }
+    });
+    setCapMode(O.ui.capMode || 'task');
   }
   function bindGlobal() {
+    bindReorder();
     document.addEventListener('click', onClick, true);
     document.addEventListener('change', onChange);
     document.addEventListener('input', function (e) {
@@ -1395,9 +1541,59 @@
     document.addEventListener('visibilitychange', function () { if (document.hidden) O.flush(); });
   }
 
+  // ---------- reorder areas (Settings): drag the ⋮⋮ handle ----------
+  var R = null;
+  function reorderStart(e) {
+    var h = e.target.closest('[data-areahandle]');
+    if (!h) return;
+    e.preventDefault(); e.stopPropagation();
+    var row = h.closest('[data-arearow]'), list = row.parentNode;
+    var rows = $$('[data-arearow]', list), p = pointFrom(e);
+    R = { row: row, list: list, rows: rows, from: rows.indexOf(row), to: rows.indexOf(row), y0: p.y, h: row.offsetHeight, touch: e.type === 'touchstart' };
+    row.classList.add('lifting');
+    O.haptic('tick');
+  }
+  function reorderMove(e) {
+    if (!R) return;
+    e.preventDefault();
+    var dy = pointFrom(e).y - R.y0;
+    R.row.style.transform = 'translate3d(0,' + dy + 'px,0)';
+    var to = Math.max(0, Math.min(R.rows.length - 1, R.from + Math.round(dy / R.h)));
+    if (to !== R.to) { R.to = to; O.haptic('tick'); }
+    R.rows.forEach(function (r, i) {
+      if (r === R.row) return;
+      var shift = 0;
+      if (R.from < R.to && i > R.from && i <= R.to) shift = -R.h;
+      if (R.from > R.to && i < R.from && i >= R.to) shift = R.h;
+      r.style.transform = shift ? 'translate3d(0,' + shift + 'px,0)' : '';
+    });
+  }
+  function reorderEnd() {
+    if (!R) return;
+    var r = R; R = null;
+    r.rows.forEach(function (x) { x.style.transform = ''; x.classList.remove('lifting'); });
+    if (r.to === r.from) return;
+    var areas = O.S().areas, moved = areas.splice(r.from, 1)[0];
+    areas.splice(r.to, 0, moved);
+    O.save(); P.setAreas && P.setAreas(areas);
+    O.render();
+    O.toast(moved.name + ' moved to position ' + (r.to + 1));
+  }
+  function bindReorder() {
+    document.addEventListener('touchstart', reorderStart, { passive: false, capture: true });
+    document.addEventListener('touchmove', function (e) { if (R) reorderMove(e); }, { passive: false, capture: true });
+    document.addEventListener('touchend', function () { if (R) reorderEnd(); }, true);
+    document.addEventListener('mousedown', function (e) { if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return; reorderStart(e); }, true);
+    document.addEventListener('mousemove', function (e) { if (R && !R.touch) reorderMove(e); }, true);
+    document.addEventListener('mouseup', function () { if (R && !R.touch) reorderEnd(); }, true);
+  }
+
   // ---------- App API (called by the Android/Windows shell) ----------
   App.back = function () {
     if (V) { cancelVoice(); return true; }
+    var fs = $('.focusscreen'); if (fs) { var b = fs.querySelector('[data-f="min"]'); if (b) b.click(); return true; }
+    var wp = $('.wxpop'); if (wp) { wp.remove(); return true; }
+    if (O.ui.noteSelLine) { O.ui.noteSelLine = null; var np = $('.notepage'); if (np) { np.click(); } O.render(); return true; }
     if (closePicker()) return true;
     if (closeDrawer()) return true;
     if (O.closeSheet()) return true;
@@ -1415,6 +1611,7 @@
   App.onResume = function () {
     O.flush();
     App.reload();
+    setTimeout(offerClipboard, 600);
     refreshQueue();
     O.processQueue();
     if (O.ui.view === 'summary') maybeWriteSummary(false);
@@ -1448,8 +1645,9 @@
     try { pend = A().ready() || '{}'; } catch (e) { }
     try { App.onIntent(JSON.parse(pend)); } catch (e) { }
     setTimeout(function () { O.processQueue(); }, 1500);
+    setTimeout(offerClipboard, 1200);
     // Keep "now" and greetings fresh.
-    setInterval(function () { if (!G && !V && !sheetStack.length && !O.ui.setup && document.activeElement.id !== 'cap') O.render(); }, 60000);
+    setInterval(function () { if (!G && !V && !openSwipe && !sheetStack.length && !O.ui.setup && document.activeElement.id !== 'cap' && !O.ui.focusOpen) O.render(); }, 60000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
