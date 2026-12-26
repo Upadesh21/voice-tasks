@@ -50,6 +50,35 @@ public class MainActivity extends Activity implements Recorder.Listener {
 
     private static WeakReference<MainActivity> current = new WeakReference<>(null);
     private final ExecutorService net = Executors.newCachedThreadPool();
+    private Sync sync;
+    private final java.util.Map<String, byte[]> peerSecrets = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private String deviceId() {
+        android.content.SharedPreferences p = getSharedPreferences("orbit", MODE_PRIVATE);
+        String id = p.getString("deviceId", null);
+        if (id == null) { id = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16); p.edit().putString("deviceId", id).apply(); }
+        return id;
+    }
+    private String deviceName() {
+        try {
+            JSONObject s = new JSONObject(Store.read(this)).optJSONObject("settings");
+            String n = s != null ? s.optString("deviceName", "") : "";
+            if (!n.isEmpty()) return n;
+        } catch (Exception ignored) { }
+        return Build.MANUFACTURER.substring(0, 1).toUpperCase() + Build.MANUFACTURER.substring(1) + " " + Build.MODEL;
+    }
+    private final Sync.Host syncHost = new Sync.Host() {
+        public String deviceId() { return MainActivity.this.deviceId(); }
+        public String deviceName() { return MainActivity.this.deviceName(); }
+        public byte[] secretFor(String peerId) { return peerSecrets.get(peerId); }
+        public String handle(String kind, String peerId, String json) {
+            if (!pageReady) return null;
+            String rid = "s" + System.nanoTime();
+            Sync.WAIT.put(rid, new Sync.Waiter());
+            js("window.App && App.onSyncIn(" + JSONObject.quote(rid) + "," + JSONObject.quote(kind) + "," + JSONObject.quote(peerId) + "," + JSONObject.quote(json) + ")");
+            return Sync.await(rid, 10000);
+        }
+    };
 
     private WebView web;
     private volatile boolean pageReady = false;
@@ -78,6 +107,7 @@ public class MainActivity extends Activity implements Recorder.Listener {
         ws.setDomStorageEnabled(true);
         ws.setAllowFileAccess(true);
         float scale = getResources().getConfiguration().fontScale;
+        ws.setLayoutAlgorithm(WebSettings.LayoutAlgorithm.NORMAL);
         ws.setTextZoom(Math.max(85, Math.min(130, Math.round(scale * 100))));
         web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
         web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
@@ -109,6 +139,8 @@ public class MainActivity extends Activity implements Recorder.Listener {
     protected void onResume() {
         super.onResume();
         current = new WeakReference<>(this);
+        if (sync == null) sync = new Sync(this, syncHost);
+        net.execute(() -> sync.start());
         if (pageReady) js("window.App && App.onResume()");
     }
 
@@ -124,6 +156,7 @@ public class MainActivity extends Activity implements Recorder.Listener {
     @Override
     protected void onDestroy() {
         recorder.cancel();
+        if (sync != null) sync.stop();
         super.onDestroy();
     }
 
@@ -495,6 +528,46 @@ public class MainActivity extends Activity implements Recorder.Listener {
 
         @JavascriptInterface public void focusStart(final double endMs, final String title, final String kind) { Focus.start(MainActivity.this, (long) endMs, title == null ? "" : title, kind); }
         @JavascriptInterface public void focusStop() { Focus.stop(MainActivity.this); }
+
+        // ---------- Wi-Fi sync ----------
+        @JavascriptInterface
+        public String syncInfo() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("id", deviceId()); o.put("name", deviceName()); o.put("port", Sync.PORT);
+                o.put("ips", new org.json.JSONArray(Sync.localIps())); o.put("running", sync != null && sync.running());
+                return o.toString();
+            } catch (Exception e) { return "{}"; }
+        }
+        @JavascriptInterface
+        public void syncSetPeers(String json) {
+            peerSecrets.clear();
+            try {
+                org.json.JSONArray a = new org.json.JSONArray(json);
+                for (int i = 0; i < a.length(); i++) { JSONObject p = a.getJSONObject(i); if (p.optString("secret").length() > 0) peerSecrets.put(p.getString("id"), Sync.unb64(p.getString("secret"))); }
+            } catch (Exception ignored) { }
+        }
+        @JavascriptInterface public void syncPairBegin(String pin) { if (sync == null) sync = new Sync(MainActivity.this, syncHost); net.execute(() -> sync.start()); sync.beginPairing(pin); }
+        @JavascriptInterface public void syncPairEnd() { if (sync != null) sync.endPairing(); }
+        @JavascriptInterface public void syncReply(String rid, String json) { Sync.answer(rid, json); }
+        @JavascriptInterface
+        public void syncDiscover(final String reqId) {
+            net.execute(() -> { if (sync == null) sync = new Sync(MainActivity.this, syncHost); cb("onAI", reqId, true, sync.discover()); });
+        }
+        @JavascriptInterface
+        public void syncPair(final String reqId, final String hostAddr, final String pin, final String hello) {
+            net.execute(() -> {
+                try { if (sync == null) sync = new Sync(MainActivity.this, syncHost); cb("onAI", reqId, true, sync.pair(hostAddr, pin, hello)); }
+                catch (Exception e) { cb("onAI", reqId, false, String.valueOf(e.getMessage())); }
+            });
+        }
+        @JavascriptInterface
+        public void syncRequest(final String reqId, final String hostAddr, final String secret, final String json) {
+            net.execute(() -> {
+                try { if (sync == null) sync = new Sync(MainActivity.this, syncHost); cb("onAI", reqId, true, sync.sync(hostAddr, secret, json)); }
+                catch (Exception e) { cb("onAI", reqId, false, String.valueOf(e.getMessage())); }
+            });
+        }
 
         @JavascriptInterface
         public void openUrl(final String url) {

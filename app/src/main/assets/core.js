@@ -470,11 +470,13 @@
   function firstWords(t) { var w = String(t).replace(/\s+/g, ' ').trim().split(' ').slice(0, 7).join(' '); return w ? w.charAt(0).toUpperCase() + w.slice(1) : 'Note'; }
   O.firstWords = firstWords;
   // Ask the AI for a title, area and (if Full tidy is on) a clean version of the note. Your own words stay in "raw".
-  O.tidyNote = function (id) {
+  O.tidyNote = function (id, manual) {
     var n = O.note(id), s = O.S();
-    if (!n || s.notesTidy === 'off' || !(s.apiKey || s.groqKey) || !O.online()) return Promise.resolve({ ok: false });
-    var prompt = P.notePrompt(n.raw || n.body, aiSettings(), s.notesTidy === 'full' ? 'full' : 'title');
-    return O.ask(prompt, { timeout: 20000 }).then(function (r) {
+    if (!n || (s.notesTidy === 'off' && !manual)) return Promise.resolve({ ok: false, kind: 'other' });
+    if (!(s.apiKey || s.groqKey)) return Promise.resolve({ ok: false, kind: 'nokey' });
+    if (!O.online()) return Promise.resolve({ ok: false, kind: 'offline' });
+    var prompt = P.notePrompt(n.raw || n.body, aiSettings(), s.notesTidy === 'title' ? 'title' : 'full');
+    return O.ask(prompt, { timeout: 30000 }).then(function (r) {
       if (!r.ok) return r;
       try {
         var x = P.parseNote(r.body), cur = O.note(id);
@@ -486,7 +488,7 @@
         if (s.notesTidy === 'full' && x.body && !cur.edited) patch.body = x.body;
         O.updateNote(id, patch);
         return { ok: true, via: r.via };
-      } catch (e) { return { ok: false }; }
+      } catch (e) { return { ok: false, kind: 'bad' }; }
     });
   };
 

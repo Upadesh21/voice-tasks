@@ -756,7 +756,10 @@
     var o = JSON.parse(aiText(raw));
     var area = COMPANIES.indexOf(o.area) >= 0 ? o.area : null;
     var dept = area && subsOf(area).indexOf(o.department) >= 0 ? o.department : null;
-    return { title: String(o.title || '').trim().replace(/\.$/, ''), body: String(o.body || '').trim(), area: area, department: dept };
+    var body = o.body;
+    if (Array.isArray(body)) body = body.map(function (l) { return /^\s*[-•*]/.test(l) ? l : '- ' + l; }).join('\n');
+    if (Array.isArray(o.points) && !body) body = o.points.map(function (l) { return '- ' + l; }).join('\n');
+    return { title: String(o.title || '').trim().replace(/\.$/, '').replace(/\.\.\.$/, ''), body: String(body || '').trim(), area: area, department: dept };
   }
 
   function genConfig(settings) {

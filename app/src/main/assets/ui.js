@@ -109,10 +109,50 @@
     scrim.addEventListener('mousedown', function (e) { if (e.target === scrim) scrim._down = true; });
     scrim.addEventListener('click', function (e) { if (e.target === scrim && scrim._down !== false) O.closeSheet(); });
     document.body.appendChild(scrim);
+    var sh = scrim.querySelector('.sheet');
+    if (sh && !opts.center) dragToClose(sh);
     var entry = { el: scrim, onClose: opts.onClose };
     sheetStack.push(entry);
     return scrim;
   };
+  // Pull a bottom sheet down to close it (from the grabber, or anywhere when it's scrolled to the top).
+  function dragToClose(sh) {
+    var d = null;
+    sh.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1) return;
+      var onGrab = e.target.closest('.grabber') || e.target.closest('.sheethead');
+      if (!onGrab && sh.scrollTop > 0) return;
+      if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      d = { y0: e.touches[0].clientY, x0: e.touches[0].clientX, dy: 0, t0: Date.now(), grab: !!onGrab, on: false };
+    }, { passive: true });
+    sh.addEventListener('touchmove', function (e) {
+      if (!d) return;
+      var dy = e.touches[0].clientY - d.y0, dx = e.touches[0].clientX - d.x0;
+      if (!d.on) {
+        if (dy > 8 && dy > Math.abs(dx) * 1.2 && (d.grab || sh.scrollTop <= 0)) { d.on = true; sh.style.transition = 'none'; }
+        else if (Math.abs(dy) > 8 || Math.abs(dx) > 8) { d = null; return; }
+        else return;
+      }
+      d.dy = Math.max(0, dy);
+      e.preventDefault();
+      sh.style.transform = 'translate3d(0,' + d.dy + 'px,0)';
+      sh.parentNode.style.background = 'rgba(20,19,43,' + (0.32 * Math.max(0, 1 - d.dy / 400)).toFixed(3) + ')';
+    }, { passive: false });
+    function end() {
+      if (!d) return;
+      var g = d; d = null;
+      if (!g.on) return;
+      var v = g.dy / Math.max(1, Date.now() - g.t0);
+      sh.style.transition = 'transform .2s cubic-bezier(.2,.8,.2,1)';
+      if (g.dy > 110 || (v > 0.5 && g.dy > 30)) {
+        sh.style.transform = 'translate3d(0,100%,0)';
+        var top = sheetStack[sheetStack.length - 1];
+        setTimeout(function () { if (top && top.el === sh.parentNode) O.closeSheet(); }, 180);
+      } else { sh.style.transform = ''; sh.parentNode.style.background = ''; }
+    }
+    sh.addEventListener('touchend', end);
+    sh.addEventListener('touchcancel', end);
+  }
   O.closeSheet = function (silent) {
     var e = sheetStack.pop();
     if (!e) return false;
@@ -632,14 +672,15 @@
   // Share / brain dump: always shown as a review card before anything is added.
   function reviewFlow(text, mode, source, parsed, opts) {
     var state = { tasks: null, busy: true, note: '', via: '' };
-    var title = mode === 'share' ? 'From WhatsApp' : 'Brain dump';
+    var title = opts.title || (mode === 'share' ? 'From WhatsApp' : 'Brain dump');
     if (mode === 'share' && !/whatsapp|\[\d{1,2}[:.]\d{2}/i.test(text)) title = 'Shared with Orbit';
     var sc = O.sheet('<div class="sheethead"><button class="btn ghost" data-close style="padding:0">Cancel</button><b>' + title + '</b><button class="btn dark pill small" data-addall disabled>Add</button></div><div id="rv"></div>');
     function draw() {
       var h = '';
       if (mode === 'share') h += '<div class="label" style="margin-bottom:8px">What you shared</div><div class="shared">' + esc(text) + '</div>';
       else if (opts.seconds) h += '<div class="banner violet" style="margin-top:0">' + I.spark + '<span class="grow">' + Math.floor(opts.seconds / 60) + ' min ' + (opts.seconds % 60) + ' s of talking' + (state.tasks ? ' → ' + state.tasks.length + ' task' + (state.tasks.length === 1 ? '' : 's') : '') + '</span></div>';
-      if (mode === 'dump') h += '<div style="font-size:12.5px;color:var(--muted);margin-top:12px;line-height:1.5">Heard: “' + esc(trim(text, 400)) + '”</div>';
+      if (mode === 'dump' && !opts.noteId) h += '<div style="font-size:12.5px;color:var(--muted);margin-top:12px;line-height:1.5">Heard: “' + esc(trim(text, 400)) + '”</div>';
+      if (opts.noteId) h += '<div style="font-size:12.5px;color:var(--muted);line-height:1.5">' + (state.busy ? 'Reading your note…' : 'Untick anything you don\'t want. Each task stays linked to the note.') + '</div>';
       if (state.busy) h += '<div class="aicard shim" style="margin-top:14px;color:var(--muted)">' + (mode === 'share' ? 'Refining it into a clear task…' : 'Splitting it into tasks…') + '</div>';
       else {
         if (state.note) h += '<div class="banner ' + (state.ok ? 'green' : 'amber') + '">' + (state.ok ? I.spark : '') + '<span class="grow">' + esc(state.note) + '</span></div>';
@@ -649,7 +690,7 @@
             '<span class="chip">' + esc(t.due ? O.fmtWhen(t) : 'No date') + '</span>' + (t.priority ? '<span class="chip red">Urgent</span>' : '') + (t.person ? '<span class="chip">@' + esc(t.person) + '</span>' : '');
           return '<div class="aicard' + (t.off ? ' off' : '') + '" data-i="' + i + '"><div style="display:flex;gap:10px;align-items:flex-start"><textarea class="at" rows="1" data-rv-title="' + i + '">' + esc(t.title) + '</textarea><button class="btn small ghost" data-rv-toggle="' + i + '" style="height:26px;padding:0 4px">' + (t.off ? 'Undo' : I.close) + '</button></div>' +
             (t.notes && mode === 'share' ? '<div class="an">' + esc(t.notes) + '</div>' : '') + '<div class="chips">' + chips + '</div></div>' +
-            (t.notes && mode === 'dump' ? '<div class="notebox">Note: ' + esc(t.notes) + '</div>' : '');
+            (t.notes && mode === 'dump' ? '<div class="notebox">' + (opts.noteId ? '' : 'Note: ') + esc(t.notes) + '</div>' : '');
         }).join('') + '</div>';
         if (mode === 'share') h += '<div style="font-size:12px;color:var(--muted);margin-top:12px">The original message is kept in the task\'s notes.</div>';
       }
@@ -678,9 +719,11 @@
           x.original = text;
           if (mode === 'share') x.notes = (t.notes ? t.notes + '\n\n' : '') + 'Original message:\n' + text;
           x.inbox = !x.due && !x.company;
+          if (opts.noteId) x.noteId = opts.noteId;
           return x;
         });
         var ids = O.addTasks(add, source);
+        if (opts.onAdded) opts.onAdded(ids);
         O.closeSheet();
         O.haptic('success');
         O.render();
@@ -690,7 +733,7 @@
     });
     var go = opts.preset ? function () { return Promise.resolve(opts.preset); } : function () {
       if (!hasKeys() || !O.online()) return Promise.resolve({ ok: false, kind: hasKeys() ? 'offline' : 'nokey' });
-      return O.organize(text, mode);
+      return O.organize(opts.prompt || text, mode);
     };
     go().then(function (res) {
       state.busy = false;
@@ -817,6 +860,7 @@
     O.toast(ids.length > 1 ? ids.length + ' tasks added' : 'Added' + (first && first.due ? ' · ' + O.fmtWhen(first) : ''), { undo: { items: [], extra: ids }, tick: true });
     maybeAskNotify(first);
   }
+  O.reviewTasks = function (text, opts) { reviewFlow(text, 'dump', opts.source || 'note', [], opts); };
   function reviewWithTasks(text, res, seconds) {
     reviewFlow(text, 'dump', 'voice', [], { seconds: seconds, preset: res });
   }

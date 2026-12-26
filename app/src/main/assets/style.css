@@ -31,6 +31,7 @@ html.dark {
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; -webkit-font-smoothing: antialiased; overscroll-behavior: none; }
 body { overflow: hidden; }
 button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
@@ -486,8 +487,8 @@ html.dark .ncard { background: var(--card); border-color: var(--line); border-le
 .ndate { font-size: 12px; color: var(--ndate); font-variant: small-caps; letter-spacing: .4px; }
 .paper { background: var(--paper); border: 1px solid #EFE7D6; border-radius: 16px; padding: 18px 22px 16px; color: var(--nink); box-shadow: 0 1px 2px rgba(58,52,44,.05); font-family: var(--nf); }
 html.dark .paper { border-color: var(--line); }
-.paper.p-lined .nbody { background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, var(--rule) 27px, var(--rule) 28px); line-height: 28px; }
-.paper.p-dotted .nbody { background-image: radial-gradient(var(--rule) 1.2px, transparent 1.3px); background-size: 20px 28px; line-height: 28px; }
+.paper.p-lined .nbody { background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(1.7em - 1px), var(--rule) calc(1.7em - 1px), var(--rule) 1.7em); line-height: 1.7em; }
+.paper.p-dotted .nbody { background-image: radial-gradient(var(--rule) 1.2px, transparent 1.3px); background-size: 1.2em 1.7em; line-height: 1.7em; }
 .paper.p-plain .nbody { line-height: 1.6; }
 .paper .nbody { font-size: 17px; }
 .paper.nf-clean .nbody { font-size: 15px; }
@@ -497,7 +498,8 @@ html.dark .paper { border-color: var(--line); }
 .paper .ntitle { font-size: 24px; }
 .paper.nf-clean .ntitle { font-size: 20px; }
 .nchips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.nbody p { margin: 0; }
+.nbody { overflow-wrap: anywhere; }
+.nbody p { margin: 0 0 .25em; max-width: none; }
 .nlist { margin: 0; padding-left: 22px; }
 .nlist li { padding-left: 2px; }
 .nl { border-radius: 6px; cursor: pointer; transition: background .12s; }

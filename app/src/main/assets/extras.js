@@ -30,7 +30,15 @@
   function plain(body) { return String(body || '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/^\s*[-•*]\s+/gm, '').replace(/\s+/g, ' ').trim(); }
   O.notePreview = function (n) { var t = plain(n.body); if (t.toLowerCase().indexOf(String(n.title).toLowerCase()) === 0) t = t.slice(n.title.length).replace(/^[\s.:,-]+/, ''); return trim(t || plain(n.raw), 110); };
   function noteLines(body) {
-    return String(body || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean).map(function (l) {
+    body = String(body || '');
+    // A long spoken note with no line breaks reads better split into short paragraphs.
+    if (body.indexOf('\n') < 0 && body.length > 220) {
+      var sents = body.match(/[^.!?…]+(?:[.!?…]+|$)/g) || [body], paras = [], cur = '';
+      sents.forEach(function (x) { cur += x; if (cur.length > 160) { paras.push(cur.trim()); cur = ''; } });
+      if (cur.trim()) paras.push(cur.trim());
+      body = paras.join('\n');
+    }
+    return body.split('\n').map(function (l) { return l.trim(); }).filter(Boolean).map(function (l) {
       var b = /^[-•*]\s+/.test(l);
       return { text: l.replace(/^[-•*]\s+/, ''), bullet: b };
     });
@@ -59,19 +67,25 @@
     O.haptic('success');
     var canTidy = s.notesTidy !== 'off' && (s.apiKey || s.groqKey) && O.online();
     if (canTidy) O.ui.tidying = n.id;
+    else if (s.notesTidy !== 'off') O.updateNote(n.id, { tidyError: !(s.apiKey || s.groqKey) ? 'nokey' : 'offline' });
     if (O.ui.view !== 'notes') {
       O.toast('Note saved' + (canTidy ? ' · tidying…' : ''), { action: 'Open', onAction: function () { O.openNote(n.id); } });
     } else { O.ui.noteSel = n.id; }
     O.render();
-    if (canTidy) {
-      O.tidyNote(n.id).then(function (r) {
-        if (O.ui.tidying === n.id) O.ui.tidying = null;
-        if (r && r.ok) O.ui.tidiedBy = r.via;
-        refreshNoteViews();
-      });
-    }
+    if (canTidy) runTidy(n.id, false);
     return n;
   };
+  function runTidy(id, manual) {
+    O.tidyNote(id, manual).then(function (r) {
+      if (O.ui.tidying === id) O.ui.tidying = null;
+      var cur = O.note(id);
+      if (cur) {
+        if (r && r.ok) O.updateNote(id, { tidyError: '' });
+        else { O.updateNote(id, { tidyError: (r && r.kind) || 'other' }); if (manual) O.toast('Couldn\'t tidy: ' + O.friendlyError((r && r.kind) || 'other').toLowerCase()); }
+      }
+      refreshNoteViews();
+    });
+  }
   function refreshNoteViews() {
     var pg = $('.notepage');
     if (pg && pg._id) drawNotePage(pg, pg._id);
@@ -124,7 +138,7 @@
     } else {
       h += '<h2 class="ntitle">' + esc(n.title) + '</h2>' +
         '<div class="nchips">' + areaChips(n) + '</div>' +
-        (O.ui.tidying === n.id ? '<div class="ntidy shim">✦ Tidying your note…</div>' : '') +
+        (O.ui.tidying === n.id ? '<div class="ntidy shim">✦ Tidying your note…</div>' : !n.tidied && s.notesTidy !== 'off' ? '<div class="ntidy" style="color:var(--amber)">' + (n.tidyError === 'nokey' ? 'Add a Gemini or Groq key to tidy notes.' : n.tidyError === 'offline' ? 'Saved offline. ' : 'Not tidied yet. ') + (n.tidyError !== 'nokey' ? '<button class="btn small line" data-nact="tidy" style="margin-left:6px">✦ Tidy now</button>' : '') + '</div>' : '') +
         '<div class="nbody">' + noteBodyHtml(n, O.ui.noteSelLine && O.ui.noteSelLine.id === n.id ? O.ui.noteSelLine.i : null) + '</div>';
       if (O.ui.noteSelLine && O.ui.noteSelLine.id === n.id) h += '<div class="linebar" role="toolbar"><button data-nact="lineTask">✓ Make task</button><button data-nact="lineCopy">Copy</button><button data-nact="lineClose" aria-label="Close">' + I.close + '</button></div>';
       else h += '<div class="nhint">Tap a line to make a task from just that line.</div>';
@@ -195,7 +209,8 @@
       return;
     }
     if (act === 'move') { pickArea(id); return; }
-    if (act === 'totask') { noteToTask(id, null); return; }
+    if (act === 'totask') { noteToTasks(id); return; }
+    if (act === 'tidy') { O.ui.tidying = id; redrawNote(id); runTidy(id, true); return; }
     if (act === 'lineTask') { var ln = noteLines(n.body)[O.ui.noteSelLine.i]; O.ui.noteSelLine = null; noteToTask(id, ln ? ln.text : null); return; }
     if (act === 'lineCopy') { var l2 = noteLines(n.body)[O.ui.noteSelLine.i]; copyText(l2 ? l2.text.replace(/\*\*/g, '') : ''); O.ui.noteSelLine = null; redrawNote(id); return; }
     if (act === 'lineClose') { O.ui.noteSelLine = null; redrawNote(id); return; }
@@ -220,6 +235,19 @@
       O.updateNote(id, { area: b.getAttribute('data-pa') || null, department: b.getAttribute('data-ps') || null, areaSet: true });
       O.closeSheet();
       redrawNote(id);
+    });
+  }
+
+  // Whole note → every task in it, reviewed in one list (each linked to the note).
+  function noteToTasks(id) {
+    var n = O.note(id); if (!n) return;
+    var s = O.S();
+    if (!(s.apiKey || s.groqKey) || !O.online()) { noteToTask(id, null); return; }
+    var body = plain(n.body) + (n.raw && plain(n.raw) !== plain(n.body) ? '\nOriginal words: ' + n.raw : '');
+    O.reviewTasks(n.title + '. ' + plain(n.body), {
+      noteId: id, title: 'Tasks from this note',
+      prompt: 'This is a note the user wrote, titled "' + n.title + '"' + (n.area ? ' (area: ' + n.area + ')' : '') + '. Find EVERY separate action item in it and make one task for each (one task if there is only one). Ideas, background and wishes that are not actions go into the notes of the related task, not into new tasks. Use the note\'s area when a task has no clearer one.\nNOTE:\n' + body,
+      onAdded: function (ids) { var cur = O.note(id); if (cur) O.updateNote(id, { tasks: (cur.tasks || []).concat(ids) }); setTimeout(function () { redrawNote(id); }, 50); }
     });
   }
 
