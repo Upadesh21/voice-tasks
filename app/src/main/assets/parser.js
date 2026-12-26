@@ -51,7 +51,7 @@
       'Misc': [],
       'Home': ['home', 'house', 'flat', 'apartment', 'repair', 'plumber', 'electrician', 'cleaning', 'laundry', 'kitchen', 'furniture', 'garden'],
       'Family': ['mom', 'mum', 'mother', 'dad', 'father', 'family', 'wife', 'husband', 'son', 'daughter', 'brother', 'sister', 'uncle', 'aunt', 'birthday', 'anniversary', 'call home'],
-      'Health': ['gym', 'doctor', 'dentist', 'medicine', 'hospital', 'checkup', 'workout', 'exercise', 'run', 'yoga', 'pharmacy', 'clinic'],
+      'Health': ['gym', 'doctor', 'dentist', 'medicine', 'hospital', 'checkup', 'workout', 'exercise', 'yoga', 'pharmacy', 'clinic'],
       'Errands': ['grocery', 'groceries', 'shopping', 'buy', 'pick up', 'pickup', 'drop off', 'post office', 'courier', 'haircut', 'market'],
       'Finance': ['bill', 'internet bill', 'electricity bill', 'water bill', 'rent', 'bank', 'insurance', 'tax', 'loan', 'emi', 'pay', 'payment', 'credit card']
     }
@@ -256,6 +256,7 @@
     order.forEach(function (k) { if ((scores[k] || 0) > bv) { bv = scores[k]; bk = k; } });
     return bk;
   }
+  var STRONG_PERSONAL = ['gym', 'doctor', 'dentist', 'medicine', 'hospital', 'pharmacy', 'clinic', 'yoga', 'workout', 'mom', 'mum', 'mother', 'dad', 'father', 'wife', 'husband', 'son', 'daughter', 'brother', 'sister', 'uncle', 'aunt', 'family', 'birthday', 'anniversary', 'grocery', 'groceries', 'haircut', 'laundry', 'plumber', 'electrician', 'rent', 'internet bill', 'electricity bill', 'water bill', 'insurance', 'emi', 'credit card', 'house', 'flat', 'apartment'];
   function mergedKw(kw) {
     kw = kw || {};
     var out = { companies: {}, departments: {} };
@@ -271,11 +272,12 @@
     var company = best(scoreMap(text, kw.companies), COMPANIES);
     var subs = company ? subsOf(company) : DEPTS.filter(function (d) { return PERSONAL_SUBS.indexOf(d) < 0; });
     var dept = best(scoreMap(text, kw.departments), subs);
-    // A personal-only word (bill, gym…) with no work signal means Personal.
-    if (!company) {
-      var pd = best(scoreMap(text, kw.departments), PERSONAL_SUBS);
+    // A clearly personal word (gym, mom, internet bill…) with no work signal means Personal.
+    if (!company && !dept) {
+      var ps = scoreMap(text, kw.departments), pd = best(ps, PERSONAL_SUBS);
+      var strong = scoreMap(text, { s: STRONG_PERSONAL }).s > 0;
       var pa = AREAS.filter(function (a) { return a.personal; })[0];
-      if (pd && !dept && pa && pa.subs.indexOf(pd) >= 0) { company = pa.name; dept = pd; }
+      if (pd && pa && pa.subs.indexOf(pd) >= 0 && (strong || ps[pd] >= 2)) { company = pa.name; dept = pd; }
     }
     if (company) dept = isPersonal(company) && !dept ? null : fitSub(company, dept);
     return { company: company, department: dept };
@@ -355,6 +357,11 @@
     ];
     for (var i = 0; i < tests.length && !rep; i++) {
       m = tests[i][0].exec(t);
+      if (m && /^(daily|weekly|monthly|yearly|annually)$/.test(m[0])) {
+        // "monthly report", "weekly meeting": the word describes the task, it isn't a repeat.
+        var nx = /^\s+([a-z]+)/.exec(t.slice(m.index + m[0].length));
+        if (nx && !/^(at|on|from|starting|start|until|till|by|in|before|after|every|and|basis|please|pls|reminder|remind|then|also|morning|evening|night|afternoon)$/.test(nx[1])) m = null;
+      }
       if (m) { var r = tests[i][1](m); if (r) { rep = r; span = [m.index, m.index + m[0].length]; } }
     }
     return { repeat: rep, spans: span ? [span] : [] };
@@ -668,7 +675,9 @@
   }
   // Short hint for speech-to-text (Whisper accepts ~200 words): names that are easy to mishear.
   function speechHint(settings) {
-    return vocabulary(settings || {}).slice(0, 60).join(', ');
+    var out = '', words = vocabulary(settings || {});
+    for (var i = 0; i < words.length && out.length + words[i].length < 380; i++) out += (out ? ', ' : '') + words[i];
+    return out;
   }
 
   // Builds the instruction text. mode: 'voice' (audio attached), 'text', 'dump' (long free talk), 'share' (a shared message), 'chat'.

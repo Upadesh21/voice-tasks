@@ -186,10 +186,11 @@ final class Recorder {
     }
 
     private String buildPrompt() {
+        // Whisper reads at most ~224 tokens of prompt: keep it to the names hint plus the end of what was already heard.
         String tail = joined();
-        if (tail.length() > 300) tail = tail.substring(tail.length() - 300);
-        String p = (hint.isEmpty() ? "" : hint + ". ") + tail;
-        return p.length() > 900 ? p.substring(p.length() - 900) : p;
+        if (tail.length() > 180) tail = tail.substring(tail.length() - 180);
+        String h = hint.length() > 400 ? hint.substring(0, 400) : hint;
+        return (h.isEmpty() ? "" : h + ". ") + tail;
     }
 
     private String joined() {

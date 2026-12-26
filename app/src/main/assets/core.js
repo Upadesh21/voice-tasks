@@ -1,0 +1,456 @@
+/* Orbit — core: data, task actions, dates, AI (Gemini + Groq). Shared by the Android and Windows apps. */
+(function () {
+  'use strict';
+  var P = window.Parser;
+  var O = window.O = {};
+  var A = function () { return window.Android; };
+
+  // ---------- small helpers ----------
+  O.esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  O.uid = function () { return 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); };
+  O.clone = function (x) { return JSON.parse(JSON.stringify(x)); };
+  O.haptic = function (type) { try { A().vibrate(type || 'tick'); } catch (e) { } };
+  O.online = function () { try { return A().online() !== false; } catch (e) { return true; } };
+
+  // ---------- dates ----------
+  var DAY = 86400000;
+  O.DAY = DAY;
+  O.sod = function (t) { var d = new Date(t == null ? Date.now() : t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  O.today0 = function () { return O.sod(); };
+  O.today1 = function () { var d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 1); return d.getTime(); };
+  O.addDays = function (t, n) { var d = new Date(t); d.setDate(d.getDate() + n); return d.getTime(); };
+  O.dayKey = function (t) { var d = new Date(t == null ? Date.now() : t); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
+  O.minutesOf = function (t) { var d = new Date(t); return d.getHours() * 60 + d.getMinutes(); };
+  O.atMinutes = function (day, mins) { var d = new Date(O.sod(day)); d.setHours(Math.floor(mins / 60), mins % 60, 0, 0); return d.getTime(); };
+  var WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MO = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  O.WD = WD; O.MO = MO;
+  O.fmtTime = function (t) {
+    var d = new Date(t), h = d.getHours(), m = d.getMinutes(), ap = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    return h + ':' + ('0' + m).slice(-2) + ' ' + ap;
+  };
+  O.fmtMins = function (mins) { return O.fmtTime(O.atMinutes(Date.now(), mins)); };
+  O.fmtShortTime = function (t) { var s = O.fmtTime(t); return s.replace(':00 ', ' '); };
+  O.fmtDay = function (t, long) {
+    var s0 = O.today0(), d = O.sod(t), diff = Math.round((d - s0) / DAY), dt = new Date(t);
+    if (diff === 0) return 'Today';
+    if (diff === 1) return 'Tomorrow';
+    if (diff === -1) return 'Yesterday';
+    if (diff > 1 && diff < 7) return long ? WD[dt.getDay()] : WD[dt.getDay()].slice(0, 3);
+    return (long ? WD[dt.getDay()] + ', ' : WD[dt.getDay()].slice(0, 3) + ' ') + dt.getDate() + ' ' + MO[dt.getMonth()].slice(0, 3);
+  };
+  O.fmtWhen = function (t) {
+    if (!t.due) return '';
+    var day = O.fmtDay(t.due), time = O.hasTime(t) ? O.fmtTime(t.due) : '';
+    if (day === 'Today') return time || 'Today';
+    return time ? day + ' ' + time : day;
+  };
+  O.hasTime = function (t) { return t.due ? (t.hasTime == null ? true : !!t.hasTime) : false; };
+  O.greeting = function () { var h = new Date().getHours(); return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
+
+  // ---------- defaults & data ----------
+  O.DEFAULTS = {
+    name: '', apiKey: '', groqKey: '', model: '', models: [], modelsAt: 0, groqModels: [], groqModelsAt: 0, noThinkingCfg: false,
+    areas: null, keywords: null, fixes: null, people: [], defaultTime: '09:00', defaultEarly: 15,
+    summaryOn: true, summaryTime: '20:00', carryOver: true, quietOn: true, quietStart: '23:00', quietEnd: '07:00',
+    theme: 'auto', lang: 'auto', autoBackup: true, context: '', contextName: '', contextTerms: [], setupDone: false, weekend: [6],
+    deviceName: '', paymentsNoticeDone: false
+  };
+  O.data = null;
+
+  O.load = function () {
+    var raw = '';
+    try { raw = A().load() || ''; } catch (e) { }
+    var d = null;
+    if (raw) { try { d = JSON.parse(raw); } catch (e) { d = null; } }
+    if (!d || typeof d !== 'object') d = { version: 4, tasks: [], settings: {} };
+    O.data = O.migrate(d);
+    O.applySettings();
+  };
+
+  O.migrate = function (d) {
+    d.tasks = Array.isArray(d.tasks) ? d.tasks.filter(function (t) { return t && t.id; }) : [];
+    var s = d.settings && typeof d.settings === 'object' ? d.settings : {};
+    var fresh = !d.version || d.version < 4;
+    Object.keys(O.DEFAULTS).forEach(function (k) { if (!(k in s)) s[k] = O.clone(O.DEFAULTS[k]); });
+    if (fresh) {
+      if (typeof s.defaultEarly !== 'number') s.defaultEarly = 15;
+      if (s.apiKey) s.setupDone = false; // show the welcome once so the Groq key can be added
+      if (s.theme === 'system') s.theme = 'auto';
+    }
+    if (!Array.isArray(s.areas) || !s.areas.length) s.areas = O.clone(P.DEFAULT_AREAS);
+    if (!Array.isArray(s.fixes)) s.fixes = O.clone(P.DEFAULT_FIXES).map(function (f) { return { to: f.to, from: f.from, src: 'added', uses: 0 }; });
+    var now = Date.now();
+    d.tasks.forEach(function (t) {
+      if (!t.created) t.created = t.createdAt || now;
+      if (!t.updated) t.updated = t.created;
+      if (t.subtasks && t.subtasks.length && fresh) {
+        var lines = t.subtasks.map(function (x) { return '• ' + (x.title || x.text || x); }).join('\n');
+        t.notes = (t.notes ? t.notes + '\n' : '') + lines;
+        t.subtasks = [];
+      }
+      if (t.company && !P.areaOf(t.company) && s.areas.filter(function (a) { return a.name === t.company; }).length === 0) t.company = null;
+    });
+    // forget deleted tasks after 30 days (they are kept briefly so other devices learn about the delete)
+    d.tasks = d.tasks.filter(function (t) { return !t.deleted || now - (t.updated || 0) < 30 * DAY; });
+    d.summaries = d.summaries && typeof d.summaries === 'object' ? d.summaries : {};
+    d.version = 4;
+    d.settings = s;
+    return d;
+  };
+
+  O.S = function () { return O.data.settings; };
+  O.applySettings = function () { P.setAreas(O.S().areas); };
+
+  var saveTimer = null;
+  O.save = function (now) {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    var go = function () { saveTimer = null; try { A().save(JSON.stringify(O.data)); } catch (e) { } };
+    if (now) go(); else saveTimer = setTimeout(go, 120);
+  };
+  O.flush = function () { if (saveTimer) O.save(true); };
+
+  // ---------- task queries ----------
+  O.all = function () { return O.data.tasks.filter(function (t) { return !t.deleted; }); };
+  O.get = function (id) { for (var i = 0; i < O.data.tasks.length; i++) if (O.data.tasks[i].id === id) return O.data.tasks[i]; return null; };
+  O.open = function () { return O.all().filter(function (t) { return !t.done; }); };
+  O.area = function (name) { for (var i = 0; i < O.S().areas.length; i++) if (O.S().areas[i].name === name) return O.S().areas[i]; return null; };
+  O.color = function (name) { var a = O.area(name); return a ? a.color : '#8A857B'; };
+  O.areaLabel = function (t) { return t.company ? t.company + (t.department ? ' › ' + t.department : '') : ''; };
+  O.byDue = function (a, b) { return (a.due || 0) - (b.due || 0) || (a.created || 0) - (b.created || 0); };
+
+  O.todayList = function () {
+    var s0 = O.today0(), s1 = O.today1();
+    return O.all().filter(function (t) {
+      if (t.done) return t.doneAt >= s0 && t.doneAt < s1 && (!t.due || t.due < s1);
+      return t.due && t.due < s1;
+    });
+  };
+  O.isCarried = function (t) { return !t.done && t.due && t.due < O.today0(); };
+  O.carriedDays = function (t) { return t.due ? Math.max(0, Math.round((O.today0() - O.sod(t.due)) / DAY)) : 0; };
+  O.inboxList = function () { return O.open().filter(function (t) { return !t.due || t.inbox; }).sort(function (a, b) { return (b.created || 0) - (a.created || 0); }); };
+  O.upcomingList = function () { var s1 = O.today1(); return O.open().filter(function (t) { return t.due && t.due >= s1; }).sort(O.byDue); };
+  O.counts = function () {
+    var today = O.todayList(), open = today.filter(function (t) { return !t.done; });
+    return { today: open.length, done: today.length - open.length, total: today.length, inbox: O.inboxList().length, upcoming: O.upcomingList().length, carried: open.filter(O.isCarried).length };
+  };
+  O.areaCounts = function () {
+    var out = {};
+    O.open().forEach(function (t) {
+      if (!t.company) return;
+      var a = out[t.company] || (out[t.company] = { n: 0, subs: {} });
+      a.n++;
+      if (t.department) a.subs[t.department] = (a.subs[t.department] || 0) + 1;
+    });
+    return out;
+  };
+
+  // ---------- task changes (with undo) ----------
+  var undoSnap = null;
+  O.snapshot = function (ids, label) {
+    var snap = { label: label, items: ids.map(function (id) { var t = O.get(id); return t ? O.clone(t) : { id: id, __new: true }; }), extra: [] };
+    undoSnap = snap;
+    return snap;
+  };
+  O.undo = function (snap) {
+    snap = snap || undoSnap;
+    if (!snap) return false;
+    snap.items.forEach(function (old) {
+      var i = O.data.tasks.findIndex(function (t) { return t.id === old.id; });
+      if (old.__new) { if (i >= 0) { O.data.tasks[i].deleted = true; O.data.tasks[i].updated = Date.now(); } }
+      else { old.updated = Date.now(); if (i >= 0) O.data.tasks[i] = old; else O.data.tasks.push(old); }
+    });
+    (snap.extra || []).forEach(function (id) {
+      var t = O.get(id);
+      if (t) { t.deleted = true; t.updated = Date.now(); }
+    });
+    if (undoSnap === snap) undoSnap = null;
+    O.save();
+    return true;
+  };
+
+  O.makeTask = function (f, source) {
+    var now = Date.now();
+    var t = {
+      id: O.uid(), title: String(f.title || '').trim() || 'Untitled', notes: f.notes || '', company: f.company || null, department: f.department || null,
+      due: f.due || null, hasTime: f.due ? !!f.hasTime : false, remind: f.remind !== false, early: f.early == null ? null : f.early,
+      repeat: f.repeat || null, priority: f.priority ? 1 : 0, person: f.person || null, minutes: f.minutes || null,
+      done: false, doneAt: 0, created: now, updated: now, source: source || 'type', original: f.original || '', inbox: !!f.inbox
+    };
+    if (!t.company && !t.due) t.inbox = true;
+    return t;
+  };
+  O.addTasks = function (list, source) {
+    var ids = [];
+    list.forEach(function (f) { var t = O.makeTask(f, source); O.data.tasks.push(t); ids.push(t.id); });
+    O.save();
+    return ids;
+  };
+  O.update = function (id, patch) {
+    var t = O.get(id);
+    if (!t) return null;
+    Object.keys(patch).forEach(function (k) { t[k] = patch[k]; });
+    if ('due' in patch && !patch.due) t.hasTime = false;
+    if (t.company && t.due && t.inbox && !('inbox' in patch)) t.inbox = false;
+    t.updated = Date.now();
+    O.save();
+    return t;
+  };
+  O.complete = function (id, done) {
+    var t = O.get(id);
+    if (!t) return null;
+    var now = Date.now();
+    if (done === false) { t.done = false; t.doneAt = 0; t.updated = now; O.save(); return t; }
+    if (t.repeat && t.due) {
+      var rec = O.clone(t);
+      rec.id = O.uid(); rec.done = true; rec.doneAt = now; rec.repeat = null; rec.repeatOf = t.id; rec.remind = false; rec.updated = now; rec.created = now;
+      O.data.tasks.push(rec);
+      t.due = P.nextDue(t.due, t.repeat, now, O.S().weekend);
+      t.updated = now;
+      O.save();
+      return rec;
+    }
+    t.done = true; t.doneAt = now; t.updated = now;
+    O.save();
+    return t;
+  };
+  O.remove = function (id) { var t = O.get(id); if (t) { t.deleted = true; t.updated = Date.now(); O.save(); } };
+
+  // Move to a day, keeping the time of day if the task had one.
+  O.moveToDay = function (id, day) {
+    var t = O.get(id);
+    if (!t) return;
+    var mins = t.due && O.hasTime(t) ? O.minutesOf(t.due) : null;
+    var parts = (O.S().defaultTime || '09:00').split(':');
+    var def = (+parts[0] || 9) * 60 + (+parts[1] || 0);
+    O.update(id, { due: O.atMinutes(day, mins == null ? def : mins), hasTime: mins != null, inbox: false });
+  };
+  O.snooze = function (id, kind) {
+    var t = O.get(id);
+    if (!t) return;
+    var now = Date.now();
+    if (kind === 'hour') O.update(id, { due: now + 3600000, hasTime: true, inbox: false });
+    else if (kind === 'tonight') O.update(id, { due: O.atMinutes(now, 20 * 60), hasTime: true, inbox: false });
+    else O.moveToDay(id, O.addDays(O.today0(), 1));
+  };
+
+  // ---------- dictionary (learned spellings) ----------
+  O.learnFix = function (from, to) {
+    from = String(from || '').trim().toLowerCase(); to = String(to || '').trim();
+    if (!from || !to || from === to.toLowerCase() || from.length > 40 || to.length > 40) return null;
+    var fixes = O.S().fixes, hit = null;
+    fixes.forEach(function (f) { if (f.to.toLowerCase() === to.toLowerCase()) hit = f; });
+    if (hit) { if (hit.from.indexOf(from) < 0) hit.from.push(from); }
+    else { hit = { to: to, from: [from], src: 'learned', uses: 0, at: Date.now() }; fixes.push(hit); }
+    O.save();
+    return hit;
+  };
+  // Compare an old and a corrected title: one changed run of 1–3 words becomes a learned spelling.
+  O.diffFix = function (oldT, newT) {
+    var a = String(oldT).split(/\s+/), b = String(newT).split(/\s+/);
+    if (!a.length || !b.length) return null;
+    var i = 0, same = function (x, y, k) { return k === 0 ? x.toLowerCase() === y.toLowerCase() : x === y; };
+    while (i < a.length && i < b.length && same(a[i], b[i], i)) i++;
+    var ja = a.length - 1, jb = b.length - 1;
+    while (ja >= i && jb >= i && a[ja] === b[jb]) { ja--; jb--; }
+    var from = a.slice(i, ja + 1).join(' '), to = b.slice(i, jb + 1).join(' ');
+    if (!from || !to || ja - i > 2 || jb - i > 2) return null;
+    if (!/[A-Z0-9&]/.test(to) || from.toLowerCase() === to.toLowerCase()) return null;
+    return { from: from.replace(/[.,!?]+$/, ''), to: to.replace(/[.,!?]+$/, '') };
+  };
+
+  // ---------- AI ----------
+  var waiting = {}, seq = 0;
+  window.App = window.App || {};
+  window.App.onAI = function (id, ok, body) { var cb = waiting[id]; if (cb) { delete waiting[id]; cb(!!ok, body || ''); } };
+  function call(method, args, guardMs) {
+    return new Promise(function (resolve) {
+      var id = 'r' + (++seq);
+      var timer = setTimeout(function () { if (waiting[id]) { delete waiting[id]; resolve({ ok: false, body: 'timeout' }); } }, guardMs || 30000);
+      waiting[id] = function (ok, body) { clearTimeout(timer); resolve({ ok: ok, body: body }); };
+      try { A()[method].apply(A(), [id].concat(args)); }
+      catch (e) { clearTimeout(timer); delete waiting[id]; resolve({ ok: false, body: 'bridge: ' + e.message }); }
+    });
+  }
+  O.call = call;
+
+  function errKind(body) {
+    var b = String(body || '');
+    if (/^No connection|offline|Unable to resolve|timeout/i.test(b)) return /timeout/i.test(b) ? 'slow' : 'offline';
+    if (/^HTTP 40[13]/.test(b)) return 'key';
+    if (/^HTTP 429/.test(b)) return 'busy';
+    if (/^HTTP (5\d\d|404)/.test(b) || /overloaded|unavailable/i.test(b)) return 'busy';
+    if (/^HTTP 400/.test(b) && /thinking/i.test(b)) return 'thinking';
+    if (/^HTTP 400/.test(b)) return 'bad';
+    return 'other';
+  }
+  O.errKind = errKind;
+  O.friendlyError = function (kind, who) {
+    return kind === 'offline' ? 'No internet connection' : kind === 'key' ? (who || 'AI') + ' key isn\'t working' : kind === 'busy' ? (who || 'AI') + ' is busy right now' : kind === 'slow' ? (who || 'AI') + ' took too long' : 'AI couldn\'t answer';
+  };
+
+  function liteFirst(raw) {
+    var data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    var names = (data.models || []).filter(function (m) {
+      var n = m.name || '';
+      return (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0 && /gemini/.test(n) && /flash/.test(n) && !/image|tts|live|audio|embed|vision|thinking|exp|robotics|computer|native/.test(n);
+    }).map(function (m) { return m.name.replace(/^models\//, ''); });
+    function ver(n) { var m = /gemini-(\d+(?:\.\d+)?)/.exec(n); return m ? parseFloat(m[1]) : 0; }
+    function score(n) { return (/preview/.test(n) ? 100 : 0) + (/lite/.test(n) ? 0 : 10) + (/latest/.test(n) ? -1 : 0); }
+    names.sort(function (a, b) { return score(a) - score(b) || ver(b) - ver(a) || a.length - b.length; });
+    var out = [];
+    names.forEach(function (n) { if (out.indexOf(n) < 0) out.push(n); });
+    return out.slice(0, 6);
+  }
+  var FALLBACK_GEMINI = ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+  var FALLBACK_GROQ = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
+
+  O.geminiModels = function () {
+    var s = O.S();
+    if (s.models && s.models.length && Date.now() - (s.modelsAt || 0) < 3 * DAY) return Promise.resolve(order(s.models, s.model));
+    return call('listModels', [s.apiKey], 20000).then(function (r) {
+      if (r.ok) { try { var l = liteFirst(r.body); if (l.length) { s.models = l; s.modelsAt = Date.now(); O.save(); } } catch (e) { } }
+      return order(s.models && s.models.length ? s.models : FALLBACK_GEMINI, s.model);
+    });
+  };
+  O.groqModels = function () {
+    var s = O.S();
+    if (s.groqModels && s.groqModels.length && Date.now() - (s.groqModelsAt || 0) < 3 * DAY) return Promise.resolve(s.groqModels.slice());
+    return call('groqModels', [s.groqKey], 20000).then(function (r) {
+      if (r.ok) { try { var l = P.rankGroq(r.body); if (l.length) { s.groqModels = l; s.groqModelsAt = Date.now(); O.save(); } } catch (e) { } }
+      return (s.groqModels && s.groqModels.length ? s.groqModels : FALLBACK_GROQ).slice();
+    });
+  };
+  function order(list, first) { var l = list.slice(); if (first && l.indexOf(first) > 0) { l.splice(l.indexOf(first), 1); l.unshift(first); } return l; }
+
+  function geminiBody(prompt, model, audio) {
+    var cfg = P.genConfig({ model: model, noThinkingCfg: O.S().noThinkingCfg });
+    return { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: cfg };
+  }
+
+  // Runs a prompt on Gemini (trying models in order), then Groq. Resolves {ok, body, via, kind}.
+  O.ask = function (prompt, opts) {
+    opts = opts || {};
+    var s = O.S(), tried = [], lastKind = 'nokey';
+    function tryGemini() {
+      if (!s.apiKey || opts.skipGemini) return Promise.resolve(null);
+      return O.geminiModels().then(function (models) {
+        models = models.slice(0, 3);
+        var i = 0, thinkingRetried = false;
+        function next() {
+          if (i >= models.length) return null;
+          var m = models[i];
+          return call('gemini', [s.apiKey, m, JSON.stringify(geminiBody(prompt, m)), opts.timeout || 15000], (opts.timeout || 15000) + 5000).then(function (r) {
+            if (r.ok) { if (s.model !== m) { s.model = m; O.save(); } return { ok: true, body: r.body, via: 'Gemini' }; }
+            var k = errKind(r.body); lastKind = k; tried.push('Gemini ' + m + ': ' + k);
+            if (k === 'thinking' && !thinkingRetried) { thinkingRetried = true; s.noThinkingCfg = true; O.save(); return next(); }
+            if (k === 'key' || k === 'offline') return null;
+            i++;
+            return next();
+          });
+        }
+        return next();
+      });
+    }
+    function tryGroq() {
+      if (!s.groqKey || opts.skipGroq) return Promise.resolve(null);
+      return O.groqModels().then(function (models) {
+        models = models.slice(0, 2);
+        var i = 0;
+        function next() {
+          if (i >= models.length) return null;
+          var m = models[i];
+          var body = { model: m, messages: [{ role: 'user', content: prompt }], temperature: 0.2, response_format: { type: 'json_object' } };
+          if (/gpt-oss/.test(m)) body.reasoning_effort = 'low';
+          return call('groq', [s.groqKey, JSON.stringify(body), opts.timeout || 15000], (opts.timeout || 15000) + 5000).then(function (r) {
+            if (r.ok) return { ok: true, body: r.body, via: 'Groq' };
+            var k = errKind(r.body); lastKind = k; tried.push('Groq ' + m + ': ' + k);
+            if (k === 'key' || k === 'offline') return null;
+            i++;
+            return next();
+          });
+        }
+        return next();
+      });
+    }
+    var first = opts.groqFirst ? tryGroq : tryGemini, second = opts.groqFirst ? tryGemini : tryGroq;
+    return first().then(function (r) { return r || second(); }).then(function (r) {
+      return r || { ok: false, kind: lastKind, tried: tried };
+    });
+  };
+
+  // Text → structured result {action, tasks, edits, answer, ...}
+  O.organize = function (text, mode) {
+    var s = O.S();
+    var settings = aiSettings();
+    var open = O.open().sort(O.byDue).slice(0, 80);
+    var prompt = P.geminiPrompt(text, mode || 'text', new Date(), settings, open);
+    return O.ask(prompt, { timeout: mode === 'dump' ? 30000 : 15000 }).then(function (r) {
+      if (!r.ok) return r;
+      try { var res = P.parseGemini(r.body, new Date(), settings); res.ok = true; res.via = r.via; return res; }
+      catch (e) { return { ok: false, kind: 'other', error: e.message }; }
+    });
+  };
+  // Audio (last recording or a queued one) → result, via Gemini (used when Groq can't transcribe).
+  O.audioToTasks = function (source, mode) {
+    var s = O.S();
+    if (!s.apiKey) return Promise.resolve({ ok: false, kind: 'nokey' });
+    var settings = aiSettings();
+    var prompt = P.geminiPrompt('', 'voice', new Date(), settings, O.open().sort(O.byDue).slice(0, 80));
+    if (mode === 'dump') prompt = prompt.replace('Then decide what the user wants', 'This is a long brain dump: split it into separate tasks and put details that are not tasks into notes. Then decide what the user wants');
+    return O.geminiModels().then(function (models) {
+      var i = 0;
+      function next() {
+        if (i >= Math.min(models.length, 3)) return { ok: false, kind: 'busy' };
+        var m = models[i];
+        var cfg = P.genConfig({ model: m, noThinkingCfg: s.noThinkingCfg });
+        return call('geminiAudio', [source || 'last', s.apiKey, m, prompt, JSON.stringify(cfg)], 70000).then(function (r) {
+          if (r.ok) { try { var res = P.parseGemini(r.body, new Date(), settings); res.ok = true; res.via = 'Gemini'; return res; } catch (e) { return { ok: false, kind: 'other' }; } }
+          var k = errKind(r.body);
+          if (k === 'key' || k === 'offline') return { ok: false, kind: k };
+          if (k === 'thinking') { s.noThinkingCfg = true; }
+          i++;
+          return next();
+        });
+      }
+      return next();
+    });
+  };
+  function aiSettings() {
+    var s = O.S();
+    return { keywords: s.keywords, fixes: s.fixes, people: s.people, defaultTime: s.defaultTime, weekend: s.weekend, context: s.context, contextTerms: s.contextTerms, noThinkingCfg: s.noThinkingCfg };
+  }
+  O.aiSettings = aiSettings;
+  O.parseLocal = function (text) { return P.parseTask(text, new Date(), aiSettings()); };
+  O.splitLocal = function (text) { return P.splitTasks(text).map(function (x) { return O.parseLocal(x); }); };
+  O.speechHint = function () { return P.speechHint(aiSettings()); };
+  O.speechLang = function () { var l = O.S().lang; return l === 'en' ? 'en' : l === 'ne' ? 'ne' : ''; };
+
+  // Pulls key names out of the context file for the speech hint (capitalised words and phrases that repeat).
+  O.extractTerms = function (text) {
+    var counts = {}, out = [];
+    String(text || '').replace(/\b([A-Z][A-Za-z0-9&']+(?:\s+(?:&\s+)?[A-Z][A-Za-z0-9']+){0,3})\b/g, function (m) {
+      var k = m.trim();
+      if (k.length < 3 || /^(The|This|That|These|When|What|Where|Which|With|From|Into|Each|Every|They|There|Their|Then|And|But|For|You|Your|Our|We|It|In|On|At|To|Of|A|An|If|Or|As|By|Is|Are|Be|Do|Not|All|Any|Can|Will|May|Also|Note|Notes|Use|See|Yes|No)$/.test(k)) return m;
+      counts[k] = (counts[k] || 0) + 1;
+      return m;
+    });
+    Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; }).forEach(function (k) { if (out.length < 80) out.push(k); });
+    return out;
+  };
+
+  // ---------- summary facts ----------
+  O.dayFacts = function (day) {
+    var s0 = O.sod(day), s1 = O.addDays(s0, 1);
+    var done = O.all().filter(function (t) { return t.done && t.doneAt >= s0 && t.doneAt < s1; });
+    var open = O.open().filter(function (t) { return t.due && t.due < s1; });
+    var next = O.open().filter(function (t) { return t.due && t.due >= s1 && t.due < O.addDays(s1, 1); }).sort(O.byDue);
+    return {
+      date: O.dayKey(s0), weekday: WD[new Date(s0).getDay()],
+      done: done.map(function (t) { return { title: t.title, area: O.areaLabel(t) }; }),
+      still_open: open.map(function (t) { return { title: t.title, area: O.areaLabel(t), carried_days: Math.max(0, Math.round((s0 - O.sod(t.due)) / DAY)), time: O.hasTime(t) ? O.fmtTime(t.due) : null }; }),
+      tomorrow: next.slice(0, 6).map(function (t) { return { title: t.title, time: O.hasTime(t) ? O.fmtTime(t.due) : null }; })
+    };
+  };
+})();
