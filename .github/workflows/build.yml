@@ -1,4 +1,4 @@
-name: Build APK
+name: Build Orbit
 
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build APK
+      - name: Build Orbit
         shell: bash
         run: gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
 
@@ -51,7 +51,35 @@ jobs:
           tag_name: v2.1.${{ github.run_number }}
           name: Orbit 2.1.${{ github.run_number }}
           body: |
-            Download the .apk file below on your Android device, open it, and tap Install.
-            Installing it over Voice Tasks or an older Orbit keeps all your tasks.
+            Android: download the .apk on your phone or tablet, open it, and tap Install. It installs over older versions and keeps your tasks.
+            Windows 10/11: download Orbit-Setup-….exe (installs) or Orbit-Portable-….exe (no install). Windows may say "Windows protected your PC": click More info → Run anyway.
+            Sync: Settings → Devices → Pair on both devices (same Wi-Fi).
           files: Orbit-*.apk
           make_latest: true
+
+  windows:
+    runs-on: windows-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Build Windows app
+        shell: bash
+        working-directory: windows
+        run: |
+          npm version "2.1.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+          npm install --no-audit --no-fund
+          npm run dist
+          ls dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orbit-windows
+          path: windows/dist/*.exe
+      - name: Add to release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.1.${{ github.run_number }}
+          files: windows/dist/*.exe

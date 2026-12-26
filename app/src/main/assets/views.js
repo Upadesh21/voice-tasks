@@ -366,7 +366,8 @@
         '<div class="label" style="margin-top:24px">Step 1 · AI keys (both free)</div>' +
         keyField('groq', 'Groq key · voice to text', s.groqKey, 'gsk_…') + keyField('gemini', 'Gemini key · sorting and tidying', s.apiKey, 'AIza…') +
         '<div style="display:flex;gap:14px;margin-top:10px;font-size:12.5px;font-weight:600"><button style="color:var(--link)" data-act="openUrl" data-url="https://console.groq.com/keys">Get a free Groq key ›</button><button style="color:var(--link)" data-act="openUrl" data-url="https://aistudio.google.com/apikey">Get a free Gemini key ›</button></div>' +
-        '<p style="font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:14px">With both keys Orbit is fastest and most reliable: if one is busy, the other takes over. With none, Orbit still works by typing.</p>';
+        '<p style="font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:14px">With both keys Orbit is fastest and most reliable: if one is busy, the other takes over. With none, Orbit still works by typing.</p>' +
+        '<div class="banner violet" style="margin-top:12px">' + I.spark + '<span class="grow">Already use Orbit on another device? Tap <b>Skip</b>, then Settings → Devices → Pair. Your tasks, notes and keys come across over Wi-Fi.</span></div>';
     } else if (st === 1) {
       h += '<h1 class="title" style="margin-top:30px">Your areas</h1><p class="sub">Tasks are sorted into these. You can change them any time in Settings.</p><div style="display:flex;flex-direction:column;gap:8px;margin-top:18px">' +
         s.areas.map(function (a) { return '<div class="card" style="padding:12px 14px"><div style="display:flex;align-items:center;gap:8px;font-weight:600"><span style="width:10px;height:10px;border-radius:50%;background:' + esc(a.color) + '"></span>' + esc(a.name) + '</div><div style="font-size:12.5px;color:var(--muted);margin-top:4px">' + esc(a.subs.join(' · ')) + '</div></div>'; }).join('') + '</div>' +

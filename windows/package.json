@@ -1,0 +1,28 @@
+{
+  "name": "orbit",
+  "productName": "Orbit",
+  "version": "2.1.0",
+  "description": "Orbit — your voice to-do list, on Windows",
+  "author": "Upadesh Bhatta",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "copyweb": "node copyweb.js",
+    "start": "node copyweb.js && electron .",
+    "dist": "node copyweb.js && electron-builder --win nsis portable --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "31.7.7",
+    "electron-builder": "24.13.3"
+  },
+  "build": {
+    "appId": "com.upadesh.orbit",
+    "productName": "Orbit",
+    "copyright": "Upadesh Bhatta",
+    "files": ["main.js", "preload.js", "web/**/*", "build/icon.png", "build/tray.png"],
+    "directories": { "output": "dist" },
+    "win": { "icon": "build/icon.png", "target": ["nsis", "portable"] },
+    "nsis": { "oneClick": true, "perMachine": false, "artifactName": "Orbit-Setup-${version}.exe", "shortcutName": "Orbit", "runAfterFinish": true },
+    "portable": { "artifactName": "Orbit-Portable-${version}.exe" }
+  }
+}
