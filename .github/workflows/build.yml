@@ -42,14 +42,14 @@ jobs:
           git push -f origin build-logs
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk "Orbit-2.0.${{ github.run_number }}.apk"
+        run: cp app/build/outputs/apk/release/app-release.apk "Orbit-2.1.${{ github.run_number }}.apk"
 
       - name: Publish release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.${{ github.run_number }}
-          name: Orbit 2.0.${{ github.run_number }}
+          tag_name: v2.1.${{ github.run_number }}
+          name: Orbit 2.1.${{ github.run_number }}
           body: |
             Download the .apk file below on your Android device, open it, and tap Install.
             Installing it over Voice Tasks or an older Orbit keeps all your tasks.
