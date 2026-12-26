@@ -13,8 +13,8 @@
   function shell() {
     root = $('#app');
     root.innerHTML = '<aside class="side" id="side"></aside><div class="main"><div class="top phone-only" id="top"></div><div class="scroll" id="scroll"><div class="page" id="page"></div></div>' +
-      '<div class="capture" id="capture"><div class="capbar" id="capbar"><label for="cap" class="sr">New task</label><input id="cap" autocomplete="off" enterkeyhint="done" placeholder="Type a task, or tap the mic"><span class="tags">#area @person !</span>' +
-      '<button class="mic" id="mic" aria-label="Speak a task (hold for brain dump)">' + I.mic + '</button></div></div></div>';
+      '<div class="capture" id="capture"><form class="capbar" id="capbar" autocomplete="off"><label for="cap" class="sr">New task</label><input id="cap" autocomplete="off" enterkeyhint="done" placeholder="Type a task, or tap the mic"><span class="tags">#area @person !</span>' +
+      '<button type="button" class="mic" id="mic" aria-label="Speak a task (hold for brain dump)">' + I.mic + '</button></form></div></div>';
     measure();
   }
   function measure() {
@@ -312,7 +312,7 @@
       slashIndex = Math.min(slashIndex, Math.max(0, list.length - 1));
       var prev = slashPreview(v);
       var html = '<div class="slash"><div class="label" style="padding:8px 16px 4px">Commands</div>' + (list.length ? list.map(function (s, i) {
-        return '<button class="row' + (i === slashIndex ? ' on' : '') + '" data-slash="' + s.c + '"><code>' + s.c + '</code><div>' + esc(s.d) + (i === slashIndex && prev ? '<small>Preview: ' + esc(prev) + '</small>' : '<small>' + esc(s.ex) + '</small>') + '</div></button>';
+        return '<button type="button" class="row' + (i === slashIndex ? ' on' : '') + '" data-slash="' + s.c + '"><code>' + s.c + '</code><div>' + esc(s.d) + (i === slashIndex && prev ? '<small>Preview: ' + esc(prev) + '</small>' : '<small>' + esc(s.ex) + '</small>') + '</div></button>';
       }).join('') : '<div style="padding:10px 16px;font-size:13px;color:var(--muted)">No command like that. Try /move, /done or /tomorrow.</div>') + '</div>';
       if (old) old.remove();
       bar.insertAdjacentHTML('afterbegin', html);
@@ -405,14 +405,16 @@
       return;
     }
     if (e.key === 'Escape') { inp.value = ''; capInput(); inp.blur(); return; }
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      if (!v.trim()) return;
-      if (v.charAt(0) === '/') { runSlash(v); return; }
-      inp.value = '';
-      capInput();
-      O.submitText(v, 'type');
-    }
+    if (e.key === 'Enter' || e.keyCode === 13) { e.preventDefault(); capSubmit(); }
+  }
+  // Some Android keyboards don't send a normal Enter key; the form's submit catches those.
+  function capSubmit() {
+    var inp = $('#cap'), v = inp.value;
+    if (!v.trim()) return;
+    if (v.charAt(0) === '/') { runSlash(v); return; }
+    inp.value = '';
+    capInput();
+    O.submitText(v, 'type');
   }
 
   // ---------- the AI pipeline ----------
@@ -1361,6 +1363,7 @@
     mic.addEventListener('touchend', micUp, { passive: false });
     mic.addEventListener('mousedown', function (e) { if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return; micDown(e); });
     mic.addEventListener('mouseup', function (e) { if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return; micUp(e); });
+    $('#capbar').addEventListener('submit', function (e) { e.preventDefault(); capSubmit(); });
     $('#capbar').addEventListener('click', function (e) {
       var b = e.target.closest('[data-slash]');
       if (b) { var c = b.getAttribute('data-slash'); $('#cap').value = c + ' '; $('#cap').focus(); capInput(); if (c === '/dump' || c === '/summary') runSlash(c); }
