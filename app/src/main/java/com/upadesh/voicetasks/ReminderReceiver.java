@@ -131,6 +131,13 @@ public class ReminderReceiver extends BroadcastReceiver {
         } catch (Exception e) { return false; }
     }
 
+    static boolean inFocus(Context c) {
+        try {
+            JSONObject s = new JSONObject(Store.read(c)).optJSONObject("settings");
+            return s != null && s.optLong("focusQuietUntil", 0) > System.currentTimeMillis();
+        } catch (Exception e) { return false; }
+    }
+
     private void show(Context c, NotificationManager nm, String id) {
         if (nm == null) return;
         ensureChannel(c);
@@ -158,7 +165,8 @@ public class ReminderReceiver extends BroadcastReceiver {
         open.putExtra("taskId", id);
         PendingIntent openPi = PendingIntent.getActivity(c, id.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        Notification.Builder b = new Notification.Builder(c, inQuietHours(c) ? CHANNEL_QUIET : CHANNEL)
+        // The test always rings, so you can hear what a reminder sounds like even at night or during focus.
+        Notification.Builder b = new Notification.Builder(c, !isTest && (inQuietHours(c) || inFocus(c)) ? CHANNEL_QUIET : CHANNEL)
                 .setSmallIcon(R.drawable.ic_notif)
                 .setColor(Color.rgb(124, 108, 255))
                 .setContentTitle(title)

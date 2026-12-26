@@ -48,6 +48,8 @@
 
         <receiver android:name=".Summary" android:exported="false" />
 
+        <receiver android:name=".Focus" android:exported="false" />
+
         <service
             android:name=".VoiceTileService"
             android:exported="true"

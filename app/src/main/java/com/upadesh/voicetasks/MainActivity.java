@@ -448,7 +448,53 @@ public class MainActivity extends Activity implements Recorder.Listener {
 
         @JavascriptInterface public void openAppSettings() { openSettingsIntent(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
         @JavascriptInterface public void openBatterySettings() { openSettingsIntent(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
-        @JavascriptInterface public void testReminder() { Alarms.scheduleTest(MainActivity.this, System.currentTimeMillis() + 10000); }
+        /** Returns "ok", or why a reminder couldn't appear: "noperm" (notifications not allowed) or "off" (turned off for Orbit). */
+        @JavascriptInterface
+        public String testReminder() {
+            if (!MainActivity.this.canNotify()) return "noperm";
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            ReminderReceiver.ensureChannel(MainActivity.this);
+            if (nm != null) {
+                if (!nm.areNotificationsEnabled()) return "off";
+                android.app.NotificationChannel ch = nm.getNotificationChannel(ReminderReceiver.CHANNEL);
+                if (ch != null && ch.getImportance() == android.app.NotificationManager.IMPORTANCE_NONE) return "off";
+            }
+            Alarms.scheduleTest(MainActivity.this, System.currentTimeMillis() + 10000);
+            return "ok";
+        }
+
+        @JavascriptInterface
+        public String getClipboard() {
+            final String[] out = { "" };
+            final Object lock = new Object();
+            final boolean[] done = { false };
+            runOnUiThread(() -> {
+                try {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    android.content.ClipData cd = cm != null ? cm.getPrimaryClip() : null;
+                    if (cd != null && cd.getItemCount() > 0) {
+                        CharSequence t = cd.getItemAt(0).coerceToText(MainActivity.this);
+                        if (t != null) out[0] = t.toString();
+                    }
+                } catch (Exception ignored) { }
+                synchronized (lock) { done[0] = true; lock.notifyAll(); }
+            });
+            synchronized (lock) { try { if (!done[0]) lock.wait(1500); } catch (InterruptedException ignored) { } }
+            return out[0];
+        }
+
+        /** Plain GET for the weather service (Open-Meteo, no key). */
+        @JavascriptInterface
+        public void httpGet(final String reqId, final String url) {
+            net.execute(() -> {
+                if (url == null || !url.matches("^https://([a-z-]+\\.)?open-meteo\\.com/.*")) { cb("onAI", reqId, false, "blocked"); return; }
+                String[] r = Http.request("GET", url, "X-None", "", null, 10000, 15000);
+                cb("onAI", reqId, "ok".equals(r[0]), r[1]);
+            });
+        }
+
+        @JavascriptInterface public void focusStart(final double endMs, final String title, final String kind) { Focus.start(MainActivity.this, (long) endMs, title == null ? "" : title, kind); }
+        @JavascriptInterface public void focusStop() { Focus.stop(MainActivity.this); }
 
         @JavascriptInterface
         public void openUrl(final String url) {
