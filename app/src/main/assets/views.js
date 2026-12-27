@@ -391,7 +391,7 @@
       (O.data.money && O.data.money.length ? row('Old payments (' + O.data.money.length + ')', 'From Voice Tasks 1.x', '<span style="display:flex;gap:6px"><button class="btn small line" data-act="exportPayments">Save CSV</button><button class="btn small danger" data-act="deletePayments">Delete</button></span>') : '') +
       row('Battery', 'If reminders arrive late, let Orbit run in the background', '<button class="btn small line" data-act="battery">Open</button>') +
       row('Welcome screen', 'Run the setup again', '<button class="btn small line" data-act="rerunSetup">Open</button>') +
-      row('Version', '', val('Orbit ' + ver)) + '</div>';
+      (O.updateRowHtml ? O.updateRowHtml() : row('Version', '', val('Orbit ' + ver))) + '</div>';
     var nw = O.renderNotesSettings ? O.renderNotesSettings() : '';
     var provs = ['groq', 'gemini', 'cerebras', 'mistral'].filter(function (k) { return O.provKey && O.provKey(k); }).length;
     var gconn = O.googleSummary ? O.googleSummary() : '';

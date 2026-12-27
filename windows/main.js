@@ -126,7 +126,7 @@ function pttSetup() {
 }
 
 // ---------- 2.4: tablet ↔ laptop ----------
-let uio = null;   // uiohook-napi, also used to type and press shortcuts sent from the tablet
+let uio = null, updateFile = null;   // uiohook-napi, also used to type and press shortcuts sent from the tablet
 const ATTACH = path.join(DATA_DIR, 'attach');
 const DL = () => { const d = path.join(app.getPath('downloads'), 'Orbit'); fs.mkdirSync(d, { recursive: true }); return d; };
 const MAX_SEND = 14 * 1024 * 1024;
@@ -572,6 +572,23 @@ const sync = {
   lastBackup: () => prefs().lastBackup || '',
   backupNow: () => backupNow(),
   version: () => app.getVersion() + ' (Windows)',
+  appVersion: () => app.getVersion(),
+  isPortable: () => !!process.env.PORTABLE_EXECUTABLE_FILE,
+  // Quit, swap in the new version, start again. Installed: silent setup. Portable: replace the .exe.
+  updateInstall: () => {
+    if (!updateFile || !fs.existsSync(updateFile)) return false;
+    const { spawn } = require('child_process');
+    const q = (p) => '"' + p + '"';
+    let cmd;
+    const portable = process.env.PORTABLE_EXECUTABLE_FILE;
+    if (portable) cmd = 'timeout /t 3 /nobreak >nul & copy /y ' + q(updateFile) + ' ' + q(portable) + ' >nul & start "" ' + q(portable);
+    else cmd = 'timeout /t 2 /nobreak >nul & start "" /wait ' + q(updateFile) + ' /S & start "" ' + q(process.execPath);
+    try {
+      spawn('cmd.exe', ['/d', '/s', '/c', cmd], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref();
+    } catch (e) { return false; }
+    setTimeout(() => { quitting = true; app.quit(); }, 300);
+    return true;
+  },
   queueSave: () => { if (!fs.existsSync(LAST_WAV)) return ''; const id = 'v' + Date.now() + '.wav'; fs.copyFileSync(LAST_WAV, path.join(QUEUE, id)); return id; },
   queueList: () => JSON.stringify(fs.readdirSync(QUEUE).filter((f) => f.endsWith('.wav')).sort()),
   queueDelete: (id) => { try { fs.unlinkSync(path.join(QUEUE, path.basename(id))); } catch (e) { } return true; },
@@ -627,6 +644,28 @@ const asyncCalls = {
       const o = await postJson(host, '/pair', { salt: salt.toString('base64'), box: seal(key, hello) }, 20000);
       return [true, open(key, o.box)];
     } catch (e) { return [false, e.message]; }
+  },
+  // In-app update: download the new installer from the GitHub release
+  updateDownload: async (url) => {
+    try {
+      const r = await fetch(url, { headers: { 'User-Agent': 'Orbit' } });   // follows GitHub's redirect
+      if (!r.ok) return [false, 'HTTP ' + r.status];
+      const total = Number(r.headers.get('content-length')) || 0, parts = [];
+      let got = 0, last = -1;
+      const rd = r.body.getReader();
+      for (;;) {
+        const { done, value } = await rd.read();
+        if (done) break;
+        parts.push(Buffer.from(value)); got += value.length;
+        const pct = total ? Math.floor(got * 100 / total) : -1;
+        if (pct !== last && pct % 5 === 0) { last = pct; send('onUpdateProgress', pct); }
+      }
+      if (total && got !== total) return [false, 'download cut off'];
+      const dir = path.join(app.getPath('temp'), 'orbit-update'); fs.mkdirSync(dir, { recursive: true });
+      updateFile = path.join(dir, path.basename(new URL(url).pathname) || 'Orbit-update.exe');
+      fs.writeFileSync(updateFile, Buffer.concat(parts));
+      return [true, String(got)];
+    } catch (e) { return [false, String(e && e.message)]; }
   },
   syncRequest: async (host, secret, json) => {
     try {

@@ -125,6 +125,8 @@ window.Android = {
   fileSaveIncoming: (n, m, b) => sync('fileSaveIncoming', n, m, b), fileOpenPath: (p) => sync('fileOpenPath', p),
   clipSetText: (t) => { sync('clipSetText', t); }, clipSetImage: (b) => sync('clipSetImage', b),
   typeText: (t) => sync('typeText', t), keyCombo: (c) => sync('keyCombo', c),
-  notifyLocal: (a, b) => { sync('notifyLocal', a, b); }, setDevicePrefs: (j) => { sync('setDevicePrefs', j); }, pushPull: () => sync('pushPull')
+  notifyLocal: (a, b) => { sync('notifyLocal', a, b); }, setDevicePrefs: (j) => { sync('setDevicePrefs', j); }, pushPull: () => sync('pushPull'),
+  appVersion: () => sync('appVersion'), isPortable: () => sync('isPortable'), updateDownload: call('updateDownload'),
+  updateInstall: () => sync('updateInstall'), updateCanInstall: () => true, updateAllow: () => { }
 };
 window.addEventListener('online', () => app('onResume'));

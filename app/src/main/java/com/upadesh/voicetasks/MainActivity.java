@@ -975,6 +975,59 @@ public class MainActivity extends Activity implements Recorder.Listener {
             return err == null ? "ok" : err;
         }
 
+        // ----- in-app updates (from the GitHub release) -----
+        @JavascriptInterface
+        public void updateDownload(final String reqId, final String url) {
+            net.execute(() -> {
+                try {
+                    File out = new File(getCacheDir(), "update.apk"), part = new File(getCacheDir(), "update.part");
+                    java.net.HttpURLConnection c = null;
+                    String u = url;
+                    for (int hop = 0; hop < 6; hop++) {   // GitHub hands downloads to another host
+                        c = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+                        c.setInstanceFollowRedirects(false);
+                        c.setConnectTimeout(15000); c.setReadTimeout(30000);
+                        c.setRequestProperty("User-Agent", "Orbit");
+                        int code = c.getResponseCode();
+                        if (code >= 300 && code < 400 && c.getHeaderField("Location") != null) { u = new java.net.URL(new java.net.URL(u), c.getHeaderField("Location")).toString(); c.disconnect(); continue; }
+                        if (code != 200) throw new Exception("HTTP " + code);
+                        break;
+                    }
+                    long total = c.getContentLengthLong(), got = 0; int lastPct = -1;
+                    try (InputStream is = c.getInputStream(); OutputStream os = new FileOutputStream(part)) {
+                        byte[] b = new byte[65536]; int n;
+                        while ((n = is.read(b)) > 0) {
+                            os.write(b, 0, n); got += n;
+                            int pct = total > 0 ? (int) (got * 100 / total) : -1;
+                            if (pct != lastPct && pct % 5 == 0) { lastPct = pct; js("window.App && App.onUpdateProgress && App.onUpdateProgress(" + pct + ")"); }
+                        }
+                    }
+                    if (total > 0 && got != total) throw new Exception("download cut off");
+                    out.delete();
+                    if (!part.renameTo(out)) throw new Exception("couldn't save");
+                    cb("onAI", reqId, true, String.valueOf(got));
+                } catch (Exception e) { cb("onAI", reqId, false, String.valueOf(e.getMessage())); }
+            });
+        }
+        @JavascriptInterface
+        public boolean updateCanInstall() { return Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls(); }
+        @JavascriptInterface
+        public void updateAllow() {
+            openSettingsIntent(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+        }
+        @JavascriptInterface
+        public boolean updateInstall() {
+            File f = new File(getCacheDir(), "update.apk");
+            if (!f.exists()) return false;
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setDataAndType(FileShare.uriFor(MainActivity.this, f), "application/vnd.android.package-archive");
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return true;
+            } catch (Exception e) { return false; }
+        }
+
         @JavascriptInterface
         public String version() {
             try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }

@@ -51,6 +51,9 @@ jobs:
           tag_name: v2.4.${{ github.run_number }}
           name: Orbit 2.4.${{ github.run_number }}
           body: |
+            What's new: ${{ github.event.head_commit.message }}
+
+            Orbit now updates itself: open the app and tap Update when it says a new version is ready.
             Android: download the .apk on your phone or tablet, open it, and tap Install. It installs over older versions and keeps your tasks.
             Windows 10/11: download Orbit-Setup-….exe (installs) or Orbit-Portable-….exe (no install). Windows may say "Windows protected your PC": click More info → Run anyway.
             Sync: Settings → Devices → Pair on both devices (same Wi-Fi).
