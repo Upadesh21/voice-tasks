@@ -7,6 +7,9 @@ function call(name) { return function (rid, ...args) { ipcRenderer.send('call', 
 function fire(name) { return function (...args) { ipcRenderer.send('fire', name, args); }; }
 function app(fn, ...args) { try { if (window.App && typeof window.App[fn] === 'function') window.App[fn].apply(window.App, args); } catch (e) { console.error(e); } }
 ipcRenderer.on('cb', (e, fn, args) => {
+  if (fn === 'onPttDown') { window.__pttUp = false; return; }
+  if (fn === 'onPttUp') { try { if (V) voiceStop(); else window.__pttUp = true; } catch (x) { } return; }
+  if (fn === 'onPttCancel') { try { if (V) voiceCancel(); else window.__pttUp = true; app('onPttCancel'); } catch (x) { } return; }
   if (fn === 'reload') { try { if (window.App && App.reload) App.reload(); } catch (x) { } return; }
   if (fn === 'onAI' && args && args[0] === window.__imgWait) { window.__imgWait = null; let l = []; try { l = JSON.parse(args[2]); } catch (x) { } if (l.length) app('onImages', l); else app('onImagesCancelled'); return; }
   app(fn, ...(args || []));
@@ -32,6 +35,7 @@ async function voiceStart(key, hint, lang, maxSec) {
   try {
     V.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, autoGainControl: true, echoCancellation: true } });
   } catch (e) { V = null; app('onVoiceDone', false, '', "Couldn't use the microphone. Allow it in Windows Settings → Privacy → Microphone."); return; }
+  if (!V || V.stopping) { try { V && V.stream.getTracks().forEach((t) => t.stop()); } catch (e) { } return; }   // let go before the mic was ready
   const ctx = new AudioContext({ sampleRate: RATE });
   const src = ctx.createMediaStreamSource(V.stream), proc = ctx.createScriptProcessor(4096, 1, 1);
   V.ctx = ctx; V.proc = proc; V.src = src;

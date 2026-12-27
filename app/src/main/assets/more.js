@@ -76,6 +76,7 @@
     var s = O.S();
     return '<div class="sec"><h3>Start screen</h3><div class="srow"><div class="sl"><b>Open on</b><small>What you see when Orbit opens</small></div><span class="seg">' +
       [['home', 'Home'], ['today', 'Today']].map(function (x) { return '<button class="' + ((s.startView || 'home') === x[0] ? 'on' : '') + '" data-act="setv" data-key="startView" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</span></div>' +
+      (window.Android && Android.platform && Android.platform() === 'windows' ? '<div class="srow"><div class="sl"><b>Hold Right Ctrl to speak</b><small>Works over any app: hold, speak, let go to save the task</small></div><button class="switch' + (s.pttKey !== 'off' ? ' on' : '') + '" role="switch" aria-checked="' + (s.pttKey !== 'off') + '" data-act="togglePtt"></button></div>' : '') +
       '<div class="srow"><div class="sl"><b>Nepali date</b><small>Show Bikram Sambat next to the date</small></div><button class="switch' + (s.bsDate !== false ? ' on' : '') + '" role="switch" aria-checked="' + (s.bsDate !== false) + '" data-act="toggle" data-key="bsDate"></button></div></div>';
   };
 
@@ -183,6 +184,7 @@
       case 'provDown': moveProv(k, 1); return true;
       case 'provKey': if (k === 'groq' || k === 'gemini') { O.editKey(k); } else keySheet(k); return true;
       case 'exportHistory': exportHistory(); return true;
+      case 'togglePtt': { var s0 = O.S(); s0.pttKey = s0.pttKey === 'off' ? 'rctrl' : 'off'; O.save(); O.render(); return true; }
       case 'archiveSearch': archiveSearch(); return true;
     }
     return prev ? prev(act, el, e) : false;

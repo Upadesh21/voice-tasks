@@ -837,6 +837,7 @@
     O.submitText(t, lines.length > 2 || t.length > 220 ? 'share' : 'type');
   }
   App.onImagesLoading = function (n) { showCard({ loading: n }); };
+  App.onPttCancel = function () { if (O.cancelVoice) O.cancelVoice(); O.ui.ptt = false; if (!acted) finish(); };
   App.onImagesCancelled = function () { if (!acted) showCard(); };
   var prevImages = App.onImages;
   App.onImages = function (list) { hide(); prevImages(list); };
@@ -847,6 +848,10 @@
     if (p.imagesLoading) { showCard({ loading: p.imagesLoading }); return; }
     if (p.shot) { O.pickImages(); return; }
     if (p.type) { showCard(); return; }
+    if (p.ptt) {   // Windows: holding Right Ctrl. If it was already let go, do nothing.
+      if (window.__pttUp) { window.__pttUp = false; return; }
+      hide(); O.ui.ptt = true; O.startVoice('task'); O.toast('Speak now · let go of Right Ctrl when you\'re done', { ms: 2500 }); return;
+    }
     if (p.voice || p.dump || p.shared) hide();
     prevIntent(p);
   };

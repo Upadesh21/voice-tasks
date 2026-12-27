@@ -823,6 +823,7 @@
     try { A().voiceStop(); } catch (e) { }
   }
   function cancelVoice() { if (!V) return; try { A().voiceCancel(); } catch (e) { } endVoice(); }
+  O.cancelVoice = cancelVoice;
   function endVoice() { clearInterval(voiceTick); var el = $('.voice'); if (el) el.remove(); var mode = V && V.mode; V = null; return mode; }
 
   App.onVoiceDone = function (ok, text, error) {

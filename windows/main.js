@@ -75,6 +75,55 @@ function showQuick(o) {
   quick.show(); quick.focus();
   if (quickReady) sendQuick('onIntent', o || { type: true }); else Object.assign(quickPending, o || { type: true });
 }
+// ---------- hold Right Ctrl to speak (walkie-talkie): hold, speak, let go → the task is saved ----------
+// Works over any app without opening Orbit. Holding Right Ctrl types nothing, and Ctrl+key shortcuts still work:
+// pressing any other key while holding cancels it.
+const PTT_HOLD_MS = 450;
+let ptt = { down: false, timer: null, live: false, cancelled: false }, pttSettingsAt = 0, pttOn = true;
+function pttEnabled() {
+  if (Date.now() - pttSettingsAt > 5000) { pttSettingsAt = Date.now(); const s = (dataObj().settings || {}); pttOn = s.pttKey !== 'off'; }
+  return pttOn;
+}
+function pttStart() {
+  if (!quick || quick.isDestroyed()) createQuick();
+  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  quick.setBounds({ x: Math.round(d.x + (d.width - 640) / 2), y: Math.round(d.y + d.height * 0.16), width: 640, height: 560 });
+  quick.showInactive();            // don't take the keyboard away from the app you're in
+  quick.setAlwaysOnTop(true, 'screen-saver');
+  ptt.live = true;
+  sendQuick('onPttDown');
+  const o = { voice: true, ptt: true };
+  if (quickReady) sendQuick('onIntent', o); else Object.assign(quickPending, o);
+}
+function pttSetup() {
+  let hook;
+  try { hook = require('uiohook-napi'); } catch (e) { console.log('Right Ctrl push-to-talk not available:', e.message); return; }
+  const { uIOhook, UiohookKey } = hook;
+  const RCTRL = UiohookKey.CtrlRight;
+  uIOhook.on('keydown', (e) => {
+    if (e.keycode === RCTRL) {
+      if (ptt.down) return;                       // key repeat while held
+      if (!pttEnabled()) return;
+      ptt.down = true; ptt.cancelled = false;
+      ptt.timer = setTimeout(() => { ptt.timer = null; if (ptt.down && !ptt.cancelled) pttStart(); }, PTT_HOLD_MS);
+      return;
+    }
+    if (ptt.down) {                                // a shortcut like Right Ctrl + C: not for Orbit
+      ptt.cancelled = true;
+      if (ptt.timer) { clearTimeout(ptt.timer); ptt.timer = null; }
+      if (ptt.live) { ptt.live = false; sendQuick('onPttCancel'); }
+    }
+  });
+  uIOhook.on('keyup', (e) => {
+    if (e.keycode !== RCTRL || !ptt.down) return;
+    ptt.down = false;
+    if (ptt.timer) { clearTimeout(ptt.timer); ptt.timer = null; }
+    if (ptt.live) { ptt.live = false; sendQuick('onPttUp'); }
+  });
+  try { uIOhook.start(); } catch (e) { console.log('key hook failed', e.message); }
+  app.on('will-quit', () => { try { uIOhook.stop(); } catch (e) { } });
+}
+
 function quickFromClipboard() {
   const img = clipboard.readImage();
   if (img && !img.isEmpty()) {
@@ -518,6 +567,7 @@ app.whenReady().then(() => {
   createQuick();
   globalShortcut.register('Control+Shift+Space', () => { if (quick && quick.isVisible() && quick.isFocused()) quick.hide(); else showQuick({ type: true }); });
   globalShortcut.register('Control+Shift+V', quickFromClipboard);
+  pttSetup();
   globalShortcut.register('Control+Shift+O', () => { if (win.isVisible() && win.isFocused()) win.hide(); else show(); });
   nativeTheme.on('updated', () => send('onSystemTheme'));
   powerMonitor.on('resume', () => { schedule(); send('onResume'); });

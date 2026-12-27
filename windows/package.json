@@ -2,7 +2,7 @@
   "name": "orbit",
   "productName": "Orbit",
   "version": "2.1.0",
-  "description": "Orbit — your voice to-do list, on Windows",
+  "description": "Orbit \u2014 your voice to-do list, on Windows",
   "author": "Upadesh Bhatta",
   "main": "main.js",
   "private": true,
@@ -19,10 +19,38 @@
     "appId": "com.upadesh.orbit",
     "productName": "Orbit",
     "copyright": "Upadesh Bhatta",
-    "files": ["main.js", "preload.js", "web/**/*", "build/icon.png", "build/tray.png"],
-    "directories": { "output": "dist" },
-    "win": { "icon": "build/icon.png", "target": ["nsis", "portable"] },
-    "nsis": { "oneClick": true, "perMachine": false, "artifactName": "Orbit-Setup-${version}.exe", "shortcutName": "Orbit", "runAfterFinish": true },
-    "portable": { "artifactName": "Orbit-Portable-${version}.exe" }
+    "files": [
+      "main.js",
+      "preload.js",
+      "web/**/*",
+      "build/icon.png",
+      "build/tray.png"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Orbit-Setup-${version}.exe",
+      "shortcutName": "Orbit",
+      "runAfterFinish": true
+    },
+    "portable": {
+      "artifactName": "Orbit-Portable-${version}.exe"
+    },
+    "asarUnpack": [
+      "node_modules/uiohook-napi/**"
+    ]
+  },
+  "dependencies": {
+    "uiohook-napi": "^1.5.5"
   }
 }
