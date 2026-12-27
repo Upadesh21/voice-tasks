@@ -10,6 +10,7 @@ ipcRenderer.on('cb', (e, fn, args) => {
   if (fn === 'onPttDown') { window.__pttUp = false; return; }
   if (fn === 'onPttUp') { try { if (V) voiceStop(); else window.__pttUp = true; } catch (x) { } return; }
   if (fn === 'onPttCancel') { try { if (V) voiceCancel(); else window.__pttUp = true; app('onPttCancel'); } catch (x) { } return; }
+  if (fn === 'reloadData') { try { if (window.O && O.load) O.load(); } catch (x) { } return; }
   if (fn === 'reload') { try { if (window.App && App.reload) App.reload(); } catch (x) { } return; }
   if (fn === 'onAI' && args && args[0] === window.__imgWait) { window.__imgWait = null; let l = []; try { l = JSON.parse(args[2]); } catch (x) { } if (l.length) app('onImages', l); else app('onImagesCancelled'); return; }
   app(fn, ...(args || []));

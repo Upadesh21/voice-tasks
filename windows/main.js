@@ -73,7 +73,7 @@ function showQuick(o) {
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   quick.setBounds({ x: Math.round(d.x + (d.width - 640) / 2), y: Math.round(d.y + d.height * 0.16), width: 640, height: 560 });
   quick.show(); quick.focus();
-  if (quickReady) sendQuick('onIntent', o || { type: true }); else Object.assign(quickPending, o || { type: true });
+  if (quickReady) sendQuick('reloadData'), sendQuick('onIntent', o || { type: true }); else Object.assign(quickPending, o || { type: true });
 }
 // ---------- hold Right Ctrl to speak (walkie-talkie): hold, speak, let go → the task is saved ----------
 // Works over any app without opening Orbit. Holding Right Ctrl types nothing, and Ctrl+key shortcuts still work:
@@ -93,7 +93,7 @@ function pttStart() {
   ptt.live = true;
   sendQuick('onPttDown');
   const o = { voice: true, ptt: true };
-  if (quickReady) sendQuick('onIntent', o); else Object.assign(quickPending, o);
+  if (quickReady) sendQuick('reloadData'), sendQuick('onIntent', o); else Object.assign(quickPending, o);
 }
 function pttSetup() {
   let hook;
@@ -601,6 +601,11 @@ const sync = {
 ipcMain.on('sync', (e, name, args) => {
   if (name === 'ready' && quick && e.sender === quick.webContents) name = 'readyQuick';
   try { const f = sync[name]; e.returnValue = f ? f.apply(null, args || []) : null; } catch (err) { e.returnValue = null; }
+  // Keep both windows on the same data: the quick popup must not keep an old copy (old keys, old tasks)
+  if (name === 'save') {
+    if (quick && e.sender === quick.webContents) send('reload');
+    else if (quick && !quick.isDestroyed()) sendQuick('reloadData');
+  }
 });
 const asyncCalls = {
   gemini: async (key, model, body, timeout) => request('POST', geminiUrl(model), { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, body, timeout || 20000),
