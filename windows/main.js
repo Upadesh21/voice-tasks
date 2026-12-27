@@ -581,8 +581,8 @@ const sync = {
     const q = (p) => '"' + p + '"';
     let cmd;
     const portable = process.env.PORTABLE_EXECUTABLE_FILE;
-    if (portable) cmd = 'timeout /t 3 /nobreak >nul & copy /y ' + q(updateFile) + ' ' + q(portable) + ' >nul & start "" ' + q(portable);
-    else cmd = 'timeout /t 2 /nobreak >nul & start "" /wait ' + q(updateFile) + ' /S & start "" ' + q(process.execPath);
+    if (portable) cmd = 'timeout /t 2 /nobreak >nul & taskkill /f /t /im ' + q(path.basename(portable)) + ' >nul 2>&1 & timeout /t 1 /nobreak >nul & copy /y ' + q(updateFile) + ' ' + q(portable) + ' >nul & start "" ' + q(portable);
+    else cmd = 'timeout /t 2 /nobreak >nul & taskkill /f /t /im ' + q(path.basename(process.execPath)) + ' >nul 2>&1 & timeout /t 1 /nobreak >nul & start "" /wait ' + q(updateFile) + ' /S & start "" ' + q(process.execPath);
     try {
       spawn('cmd.exe', ['/d', '/s', '/c', cmd], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref();
     } catch (e) { return false; }
