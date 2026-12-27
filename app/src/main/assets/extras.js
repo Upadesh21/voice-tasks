@@ -669,7 +669,7 @@
     }).join('') : '<div style="font-size:13px;color:var(--faint)">Finish a task or a focus session to see this.</div>') + '</div>';
     var maxH = Math.max.apply(null, [1].concat(st.hours));
     var heat = '<div class="sec rise chartcard"><div class="label chartlabel"><span>When you got things done</span></div><div class="heat">' + st.hours.map(function (n, k) {
-      var hr = k; return '<i title="' + ((hr % 12) || 12) + (hr < 12 ? ' AM' : ' PM') + ': ' + n + ' done" style="background:' + (n ? 'rgba(124,108,255,' + (0.25 + 0.75 * n / maxH).toFixed(2) + ')' : 'var(--line)') + '"></i>';
+      var hr = k; return '<i title="' + ((hr % 12) || 12) + (hr < 12 ? ' AM' : ' PM') + ': ' + n + ' done" style="background:' + (n ? 'rgba(11,133,116,' + (0.25 + 0.75 * n / maxH).toFixed(2) + ')' : 'var(--line)') + '"></i>';
     }).join('') + '</div><div class="heatlab"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span></div></div>';
     var lists;
     if (isToday) {
@@ -744,6 +744,7 @@
     if (f && f.closest('#ndetail') && O.ui.noteSel) { e.preventDefault(); var v = $('#n-add', f).value.trim(); if (v) appendToNote(O.ui.noteSel, v); }
   });
   document.addEventListener('input', function (e) {
+    if (e.target.id === 'setq') { O.ui.setQuery = e.target.value; O.render(); var sq = $('#setq'); if (sq) { sq.focus(); sq.setSelectionRange(sq.value.length, sq.value.length); } return; }
     if (e.target.id === 'nq') { O.ui.noteQuery = e.target.value; O.ui.nqFocus = true; O.render(); var q = $('#nq'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
     if (e.target.getAttribute('data-set') === 'city') { O.S().city = e.target.value.trim(); O.S().cityGeo = null; O.save(); clearTimeout(cityT); cityT = setTimeout(function () { O.weather = null; refreshWeather(true); }, 1200); }
   });

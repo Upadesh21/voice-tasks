@@ -40,16 +40,42 @@
     pin: svg('<path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/>', 14, ' stroke-width="1.9"'),
     notes: svg('<path d="M6 3h12v18H6z"/><path d="M9 8h6M9 12h6M9 16h4"/>'),
     pause: svg('<path d="M9 5v14M15 5v14"/>', 18, ' stroke-width="2.2"'),
-    play: svg('<path d="M7 5v14l11-7z"/>', 18, ' stroke-width="2"')
+    play: svg('<path d="M7 5v14l11-7z"/>', 18, ' stroke-width="2"'),
+    archive: svg('<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10h14V9M10 13h4"/>', 18),
+    sync: svg('<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16m0 4v-4h-4"/>', 18),
+    book: svg('<path d="M5 4h10a4 4 0 0 1 4 4v12H9a4 4 0 0 1-4-4z"/><path d="M5 16a4 4 0 0 1 4-4h10"/>', 18),
+    clock: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', 18),
+    home: svg('<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>', 18),
+    people: svg('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5 6-5s5.4 1.6 6 5"/><circle cx="17" cy="9" r="2.6"/><path d="M16 15c2.6.2 4.4 1.7 5 4.6"/>', 18),
+    flame: svg('<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1-3.6 2.3-4.8C10 10 10.5 11 11.5 11 11 8 11 5.5 12 3z"/>', 18),
+    cam: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', 19, ' stroke-width="1.9"'),
+    img: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>', 18),
+    maillabel: svg('<path d="M20 11V8a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v8a3 3 0 0 0 3 3h6"/><path d="m3.5 7.5 8.5 6 8.5-6"/><path d="M15 15h4.5l2 2.5-2 2.5H15z"/>', 18),
+    cloud: svg('<path d="M7 18h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.2 4.5 4.5 0 0 0 7 18z"/><path d="M12 11v5M9.8 13.8 12 16l2.2-2.2"/>', 18),
+    wand: svg('<path d="M4 20 15 9M14 4v3M19 9h-3M17.5 5.5l-2 2M18 14v2M20 15h-4"/>', 17),
+    listck: svg('<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/>', 18),
+    tag: svg('<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.4"/>', 16),
+    meet: svg('<rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/>', 18),
+    stop: svg('<rect x="7" y="7" width="10" height="10" rx="2.5"/>', 18, ' fill="currentColor"'),
+    arrow: svg('<path d="M5 12h14M13 6l6 6-6 6"/>', 16)
   };
-  O.logo = function (size, ring) {
-    ring = ring || 'currentColor';
-    var g = 'lg' + size;
-    return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 32 32" aria-hidden="true" style="flex:none"><defs><linearGradient id="' + g + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9B8CFF"/><stop offset="1" stop-color="#4338CA"/></linearGradient></defs>' +
-      '<g transform="rotate(-24 16 16)"><path d="M2.5 16a13.5 5 0 0 1 27 0" fill="none" stroke="' + ring + '" stroke-width="1.9"/></g>' +
-      '<circle cx="16" cy="16" r="7.2" fill="url(#' + g + ')"/>' +
-      '<g transform="rotate(-24 16 16)"><path d="M2.5 16a13.5 5 0 0 0 27 0" fill="none" stroke="' + ring + '" stroke-width="1.9"/></g>' +
-      '<circle cx="25.9" cy="9.1" r="2.3" fill="#5EC8F2"/></svg>';
+  // Night Aurora logo: night-sky squircle, aurora planet, lime ring of light, warm moon.
+  var logoN = 0;
+  O.logo = function (size) {
+    var p = 'ol' + (logoN++);
+    return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 120 120" aria-hidden="true" style="flex:none"><defs>' +
+      '<linearGradient id="' + p + 'b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2B2370"/><stop offset="1" stop-color="#0F0C2E"/></linearGradient>' +
+      '<radialGradient id="' + p + 's" cx="36%" cy="30%" r="80%"><stop offset="0" stop-color="#E9FFF6"/><stop offset=".35" stop-color="#3EE0C0"/><stop offset=".72" stop-color="#2A6BFF"/><stop offset="1" stop-color="#1A1460"/></radialGradient>' +
+      '<clipPath id="' + p + 'c"><circle cx="60" cy="62" r="24"/></clipPath>' +
+      '<linearGradient id="' + p + 'r" x1="0" x2="1"><stop offset="0" stop-color="#CBEF4A" stop-opacity=".35"/><stop offset=".5" stop-color="#CBEF4A"/><stop offset="1" stop-color="#3EE0C0" stop-opacity=".45"/></linearGradient></defs>' +
+      '<rect x="2" y="2" width="116" height="116" rx="36" fill="url(#' + p + 'b)"/>' +
+      '<g fill="#fff"><circle cx="24" cy="28" r="1.4"/><circle cx="97" cy="92" r="1.2"/><circle cx="30" cy="94" r="1.4" opacity=".7"/><circle cx="90" cy="20" r="1.1" opacity=".8"/></g>' +
+      '<g transform="rotate(-18 60 62)"><path d="M16 62a44 12 0 0 1 88 0" fill="none" stroke="url(#' + p + 'r)" stroke-width="3.4"/></g>' +
+      '<circle cx="60" cy="62" r="24" fill="url(#' + p + 's)"/>' +
+      '<g clip-path="url(#' + p + 'c)" opacity=".55"><path d="M34 55c10 4 20-3 30 0s17 5 26 1" stroke="#CBEF4A" stroke-width="3.6" fill="none"/><path d="M34 66c10 4 20-3 30 0s17 5 26 1" stroke="#fff" stroke-width="2" fill="none" opacity=".7"/><path d="M34 75c10 3 20-2 30 0s17 4 26 1" stroke="#7B5CFF" stroke-width="4.5" fill="none"/></g>' +
+      '<ellipse cx="52" cy="52" rx="7" ry="4" fill="#fff" opacity=".6" transform="rotate(-30 52 52)"/>' +
+      '<g transform="rotate(-18 60 62)"><path d="M104 62a44 12 0 0 1-88 0" fill="none" stroke="url(#' + p + 'r)" stroke-width="4" stroke-linecap="round"/></g>' +
+      '<circle cx="94" cy="43" r="5" fill="#FFD27A"/><circle cx="94" cy="43" r="9" fill="#FFD27A" opacity=".2"/></svg>';
   };
   O.ring = function (done, total, size) {
     size = size || 44;
@@ -70,18 +96,19 @@
     h += nav('notes', I.notes, 'Notes', O.notes ? O.notes().length || null : null);
     h += nav('summary', I.summary, 'Summary', null, s.summaryOn ? '<span class="pill">' + esc(O.fmtShortTime(O.atMinutes(Date.now(), hm(s.summaryTime)))) + '</span>' : '');
     h += '<div class="sidelabel">Areas</div>';
+    // Areas collapse and expand with the arrow. Closed by default (except the one you're in); Orbit remembers.
     var openMap = s.areasOpen || {};
     s.areas.forEach(function (a) {
-      var on = u.area === a.name && !u.sub, cnt = ac[a.name] ? ac[a.name].n : 0, all = !!openMap[a.name];
-      h += '<div class="navarea"><button class="nav' + (on ? ' on' : '') + '" data-act="area" data-area="' + esc(a.name) + '"><span class="dot" style="background:' + esc(a.color) + '"></span><span class="lab" style="font-weight:500">' + esc(a.name) + '</span>' + (cnt ? '<span class="n">' + cnt + '</span>' : '') + '</button>' +
-        (a.subs.length ? '<button class="subtog' + (all ? ' open' : '') + '" data-act="subsToggle" data-area="' + esc(a.name) + '" aria-label="' + (all ? 'Hide' : 'Show all') + ' subcategories of ' + esc(a.name) + '" title="' + (all ? 'Hide' : 'Show all') + ' subcategories">' + I.chev + '</button>' : '') + '</div>';
-      // Subcategories with open tasks always show; tap the arrow to see every subcategory of an area.
-      a.subs.forEach(function (sub) {
-        var n = ac[a.name] && ac[a.name].subs[sub];
-        var sel = u.area === a.name && u.sub === sub;
-        if (!all && !n && !sel && u.area !== a.name) return;
-        h += '<button class="nav navsub' + (sel ? ' on' : '') + (n ? '' : ' empty') + '" data-act="area" data-area="' + esc(a.name) + '" data-sub="' + esc(sub) + '"><span>' + esc(sub) + (n ? ' · ' + n : '') + '</span></button>';
-      });
+      var on = u.area === a.name && !u.sub, cnt = ac[a.name] ? ac[a.name].n : 0;
+      var isOpen = openMap[a.name] === true || (openMap[a.name] !== false && u.area === a.name);
+      h += '<div class="navarea"><button class="nav' + (on ? ' on' : '') + '" data-act="area" data-area="' + esc(a.name) + '"><span class="dot" style="background:' + esc(a.color) + '"></span><span class="lab" style="font-weight:' + (isOpen ? 600 : 500) + '">' + esc(a.name) + '</span>' + (cnt ? '<span class="n">' + cnt + '</span>' : '') + '</button>' +
+        (a.subs.length ? '<button class="subtog' + (isOpen ? ' open' : '') + '" data-act="subsToggle" data-area="' + esc(a.name) + '" aria-expanded="' + isOpen + '" aria-label="' + (isOpen ? 'Collapse ' : 'Expand ') + esc(a.name) + '">' + I.chev + '</button>' : '') + '</div>';
+      if (isOpen && a.subs.length) {
+        h += '<div class="navsubs">' + a.subs.map(function (sub) {
+          var n = ac[a.name] && ac[a.name].subs[sub], sel = u.area === a.name && u.sub === sub;
+          return '<button class="nav navsub' + (sel ? ' on' : '') + (n ? '' : ' empty') + '" data-act="area" data-area="' + esc(a.name) + '" data-sub="' + esc(sub) + '"><span class="lab">' + esc(sub) + '</span>' + (n ? '<span class="n">' + n + '</span>' : '') + '</button>';
+        }).join('') + '</div>';
+      }
     });
     h += '<div style="flex:1;min-height:20px"></div>';
     h += nav('dictionary', I.dict, 'Dictionary') + nav('settings', I.settings, 'Settings');
@@ -349,10 +376,38 @@
       row('Battery', 'If reminders arrive late, let Orbit run in the background', '<button class="btn small line" data-act="battery">Open</button>') +
       row('Welcome screen', 'Run the setup again', '<button class="btn small line" data-act="rerunSetup">Open</button>') +
       row('Version', '', val('Orbit ' + ver)) + '</div>';
-    var h = '<h1 class="title">Settings</h1><p class="sub">Everything here stays on your devices.' + '</p>';
     var nw = O.renderNotesSettings ? O.renderNotesSettings() : '';
-    if (O.ui.narrow) h += '<div style="display:flex;flex-direction:column;gap:14px;margin-top:16px">' + ai + rem + areas + nw + ctx + dev + app + '</div>';
-    else h += '<div class="grid2" style="margin-top:16px"><div style="display:flex;flex-direction:column;gap:14px">' + ai + areas + nw + '</div><div style="display:flex;flex-direction:column;gap:14px">' + rem + ctx + dev + app + '</div></div>';
+    var provs = ['groq', 'gemini', 'cerebras', 'mistral'].filter(function (k) { return O.provKey && O.provKey(k); }).length;
+    var gconn = O.googleSummary ? O.googleSummary() : '';
+    var groups = [
+      ['ai', I.spark, 'AI &amp; connections', provs + ' of 4 AI services connected' + (gconn ? ' · ' + gconn : ''), (O.renderAISettings ? O.renderAISettings() : ai) + (O.renderGoogleSettings ? O.renderGoogleSettings() : '')],
+      ['areas', I.grip, 'Areas &amp; clients', s.areas.length + ' areas · ' + s.areas.reduce(function (n, a) { return n + a.subs.length; }, 0) + ' subcategories' + ((s.clients || []).length ? ' · ' + s.clients.length + ' clients' : ''), areas + (O.renderClientSettings ? O.renderClientSettings() : '')],
+      ['rem', I.bell || I.clock || '', 'Reminders &amp; summary', earlyLbl + (s.quietOn ? ' · quiet ' + esc(s.quietStart) + '–' + esc(s.quietEnd) : '') + (s.summaryOn ? ' · summary ' + esc(s.summaryTime) : ''), rem],
+      ['habits', I.focus, 'Habits, journal &amp; focus', (O.habitSummary ? O.habitSummary() : '') || (s.focusMins || 25) + ' min focus rounds', (O.renderHabitSettings ? O.renderHabitSettings() : '')],
+      ['notes', I.pen, 'Notes &amp; weather', ({ hand: 'Handwritten', elegant: 'Elegant', clean: 'Clean' }[s.notesFont] || 'Handwritten') + ' · ' + (s.notesPaper || 'lined') + ' · ' + esc(s.city || 'no city') + ', °' + (s.units === 'f' ? 'F' : 'C'), nw],
+      ['dev', I.sync || I.spark, 'Devices &amp; sync', (s.syncPeers || []).length ? 'Paired with ' + s.syncPeers.map(function (p) { return esc(p.name); }).join(', ') : 'Not paired yet', dev],
+      ['hist', I.archive || I.clock || '', 'History &amp; backups', (O.historySummary ? O.historySummary() : 'Daily backup ' + (s.autoBackup ? 'on' : 'off')), (O.renderHistorySettings ? O.renderHistorySettings() : '') + app.replace(/^[\s\S]*?(<div class="srow"><div class="sl"><b>Daily backup)/, '<div class="sec">$1').replace(/<div class="srow"><div class="sl"><b>Battery[\s\S]*$/, '</div>')],
+      ['dict', I.book || I.pen, 'Dictionary &amp; context', (s.fixes || []).length + ' words' + (s.context ? ' · ' + esc(s.contextName || 'context file') : ''), ctx + '<div class="sec"><div class="srow link" data-act="go" data-view="dictionary"><div class="sl"><b>Open the dictionary</b><small>Words Orbit learned to spell your way</small></div><span style="color:var(--faint)">›</span></div></div>'],
+      ['app', I.menu, 'App', (s.startView === 'today' ? 'Today first' : 'Home first') + ' · ' + (s.theme || 'light') + ' · ' + esc(ver || ''), (O.renderAppSettings ? O.renderAppSettings() : '') + app]
+    ];
+    var open = O.ui.setOpen || (O.ui.setOpen = {});
+    var q = (O.ui.setQuery || '').toLowerCase().trim();
+    var h = '<div class="headrow"><div class="grow"><h1 class="title">Settings</h1><p class="sub">Everything here stays on your devices.</p></div></div>' +
+      '<div class="setsearch">' + I.search + '<input id="setq" placeholder="Search settings" value="' + esc(O.ui.setQuery || '') + '" aria-label="Search settings"></div>';
+    var cards = groups.map(function (g) {
+      var text = (g[2] + ' ' + g[3] + ' ' + g[4].replace(/<[^>]+>/g, ' ')).toLowerCase();
+      if (q && text.indexOf(q) < 0) return '';
+      var isOpen = !!open[g[0]] || !!q;
+      return '<div class="acc' + (isOpen ? ' open' : '') + '" data-acc="' + g[0] + '"><button class="acchead" data-act="accToggle" data-k="' + g[0] + '" aria-expanded="' + isOpen + '"><span class="accic">' + g[1] + '</span><span class="acct"><b>' + g[2] + '</b><small>' + g[3] + '</small></span><span class="accchev">' + I.chev + '</span></button>' +
+        (isOpen ? '<div class="accbody">' + g[4] + '</div>' : '') + '</div>';
+    });
+    if (q && !cards.join('')) cards = ['<div style="padding:30px 4px;color:var(--muted)">No setting matches “' + esc(q) + '”.</div>'];
+    if (O.ui.narrow) h += '<div class="accs">' + cards.join('') + '</div>';
+    else {
+      var left = [], right = [];
+      cards.forEach(function (c, i) { (i < 3 || (i === 7) ? left : right).push(c); });
+      h += '<div class="grid2 accgrid"><div class="accs">' + left.join('') + '</div><div class="accs">' + right.join('') + '</div></div>';
+    }
     return h;
   };
   function opt(v, label, cur) { return '<option value="' + esc(v) + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + esc(label) + '</option>'; }

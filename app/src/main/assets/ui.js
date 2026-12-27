@@ -15,7 +15,7 @@
     root.innerHTML = '<aside class="side" id="side"></aside><div class="main"><div class="top phone-only" id="top"></div><div class="scroll" id="scroll"><div class="page" id="page"></div></div>' +
       '<div class="capture" id="capture"><form class="capbar" id="capbar" autocomplete="off"><span class="capmode" role="tablist"><button type="button" data-capmode="task" role="tab">Task</button><button type="button" data-capmode="note" role="tab">Note</button></span><label for="cap" class="sr">New task</label><input id="cap" autocomplete="off" enterkeyhint="done" placeholder="Type a task, or tap the mic"><span class="tags">#area @person !</span>' +
       '<button type="button" class="pastebtn" id="pastebtn" aria-label="Paste a copied message" title="Paste a copied message (WhatsApp etc.)">' + I.paste + '</button>' +
-      '<button type="button" class="mic" id="mic" aria-label="Speak a task (hold for brain dump)">' + I.mic + '</button></form></div></div>';
+      '<button type="button" class="mic" id="mic" aria-label="Speak a task (hold for brain dump)"><i class="ripple"></i><i class="ripple r2"></i>' + I.mic + '</button></form></div></div>';
     measure();
   }
   function measure() {
@@ -90,7 +90,7 @@
     el.className = 'toast';
     el.setAttribute('role', 'status');
     el.innerHTML = (opts.tick ? '<span class="tk">' + I.check + '</span>' : '') + '<span>' + esc(msg) + '</span>' + (opts.undo ? '<button data-undo>Undo</button>' : '') + (opts.action ? '<button data-toast-act>' + esc(opts.action) + '</button>' : '') +
-      (opts.undo ? '<svg class="timer" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="#3F3A78" stroke-width="2.4"/><circle cx="10" cy="10" r="8" fill="none" stroke="#A99FFF" stroke-width="2.4" stroke-dasharray="50.3" transform="rotate(-90 10 10)" style="animation:drain 5s linear forwards;stroke-dashoffset:0"><animate attributeName="stroke-dashoffset" from="0" to="50.3" dur="5s" fill="freeze"/></circle></svg>' : '');
+      (opts.undo ? '<svg class="timer" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="#3F3A78" stroke-width="2.4"/><circle cx="10" cy="10" r="8" fill="none" stroke="#8FE3D2" stroke-width="2.4" stroke-dasharray="50.3" transform="rotate(-90 10 10)" style="animation:drain 5s linear forwards;stroke-dashoffset:0"><animate attributeName="stroke-dashoffset" from="0" to="50.3" dur="5s" fill="freeze"/></circle></svg>' : '');
     document.body.appendChild(el);
     var b = el.querySelector('[data-undo]');
     if (b) b.onclick = function () { O.haptic(); if (O.undo(opts.undo)) { O.toast('Undone'); O.render(); } };
@@ -1436,8 +1436,9 @@
       case 'subsToggleNoop': break;
       case 'area': O.ui.area = el.getAttribute('data-area'); O.ui.sub = el.getAttribute('data-sub') || null; O.ui.view = 'area'; closeDrawer(); O.render(); break;
       case 'menu': openDrawer(); break;
+      case 'accToggle': { var ak = el.getAttribute('data-k'); O.ui.setOpen = O.ui.setOpen || {}; O.ui.setOpen[ak] = !O.ui.setOpen[ak]; O.render(); var ac = document.querySelector('[data-acc="' + ak + '"]'); if (ac && O.ui.setOpen[ak] && ac.getBoundingClientRect().top > window.innerHeight * .6) ac.scrollIntoView({ behavior: 'smooth', block: 'start' }); } break;
       default: if (O.extraAct) O.extraAct(act, el, e); break;
-      case 'subsToggle': { var an = el.getAttribute('data-area'), ss = O.S(); ss.areasOpen = ss.areasOpen || {}; ss.areasOpen[an] = !ss.areasOpen[an]; O.save(); O.render(); } break;
+      case 'subsToggle': { var an = el.getAttribute('data-area'), ss = O.S(); ss.areasOpen = ss.areasOpen || {}; var wasOpen = ss.areasOpen[an] === true || (ss.areasOpen[an] !== false && O.ui.area === an); ss.areasOpen[an] = !wasOpen; O.save(); O.render(); } break;
       case 'search': closeDrawer(); openSearch(); break;
       case 'done': toggleDone(id, card); break;
       case 'open': openTask(id); break;
