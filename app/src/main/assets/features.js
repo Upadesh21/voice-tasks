@@ -510,7 +510,7 @@
     var date = O.WD[now.getDay()] + ', ' + now.getDate() + ' ' + O.MO[now.getMonth()] + (window.BS && s.bsDate !== false ? ' · ' + BS.long(now) : '');
     var h = '<div class="homehead"><div class="grow"><div class="hdate">' + esc(date) + (O.weatherChip ? ' ' + O.weatherChip(true) : '') + '</div><h1 class="title">' + greet + (s.name ? ', ' + esc(s.name.split(' ')[0]) : '') + '.</h1><p class="sub">' + esc(parts.join(' · ')) + '</p></div>' +
       (narrow ? '' : '<div class="hbtns"><button class="btn line" data-act="pickImages" title="Screenshot to tasks (or paste / drop an image)">' + I.cam + '</button><button class="btn line" data-act="meeting">' + I.meet + ' Meeting</button><button class="btn accent" data-act="planDay">' + I.wand + ' Plan my day</button></div>') + '</div>';
-    if (narrow) h += O.phoneTabs('home') + '<div class="hacts"><button class="chip" data-act="planDay">' + I.wand + ' Plan my day</button><button class="chip" data-act="pickImages">' + I.cam + ' Screenshot</button><button class="chip" data-act="meeting">' + I.meet + ' Meeting</button></div>';
+    if (narrow) h += O.phoneTabs('home') + '<div class="hacts"><button class="chip" data-act="planDay">' + I.wand + ' Plan my day</button><button class="chip" data-act="inkTasks">' + (I.ink || I.pen) + ' Write</button><button class="chip" data-act="pickImages">' + I.cam + ' Screenshot</button><button class="chip" data-act="meeting">' + I.meet + ' Meeting</button></div>';
     // export reminder
     if (s.exportRemind !== false && Date.now() - (s.lastExport || s.firstRun || Date.now()) > 182 * DAY) h += '<div class="banner violet">' + I.archive + '<span class="grow">It\'s been 6 months: export your history to keep a copy.</span><button data-act="exportHistory">Export</button><button data-act="snoozeExport" aria-label="Later">Later</button></div>';
     // next up
@@ -798,7 +798,7 @@
     setTimeout(function () { try { A().finishQuick(); } catch (e) { } closing = false; document.documentElement.classList.remove('quickbye'); reset(); }, 220);
   }
   O.finishQuick = finish;
-  function busyUi() { return !!($('.scrim') || $('.voice') || $('.meetscreen') || O.mtg); }
+  function busyUi() { return !!($('.scrim') || $('.voice') || $('.meetscreen') || $('.inkpad') || O.mtg); }
   function reset() { acted = false; if (card) { card.remove(); card = null; } showCard(); }
   function showCard(state) {
     if (card) card.remove();
@@ -806,7 +806,7 @@
     card.className = 'quickwrap';
     card.innerHTML = '<div class="quickcard" role="dialog" aria-label="Add to Orbit"><div class="qhead">' + O.logo(22) + '<b>Add to Orbit</b><span class="grow"></span><button class="iconbtn" data-q="close" aria-label="Close">' + I.close + '</button></div>' +
       (state && state.loading ? '<div class="banner violet shim" style="margin:6px 0 0">' + I.img + '<span class="grow">Reading ' + state.loading + ' screenshot' + (state.loading > 1 ? 's' : '') + '…</span></div>' :
-      '<div class="qbar"><textarea id="qtext" rows="1" placeholder="Type or paste a task"></textarea><button class="qbtn" data-q="shot" aria-label="Screenshot to tasks">' + I.cam + '</button><button class="mic qmic" data-q="mic" aria-label="Speak"><i class="ripple"></i><i class="ripple r2"></i>' + I.mic + '</button></div>' +
+      '<div class="qbar"><textarea id="qtext" rows="1" placeholder="Type or paste a task"></textarea><button class="qbtn" data-q="ink" aria-label="Write with your stylus">' + (I.ink || I.pen) + '</button><button class="qbtn" data-q="shot" aria-label="Screenshot to tasks">' + I.cam + '</button><button class="mic qmic" data-q="mic" aria-label="Speak"><i class="ripple"></i><i class="ripple r2"></i>' + I.mic + '</button></div>' +
       '<div class="qhint">Enter to add · several lines become several tasks · ' + (A() && A().platform && A().platform() === 'windows' ? 'Ctrl+Shift+V reads a copied screenshot' : 'Share a screenshot here to read it') + '</div>') + '</div>';
     document.body.appendChild(card);
     var ta = $('#qtext', card);
@@ -825,6 +825,7 @@
       if (q === 'close') finish();
       if (q === 'mic') { hide(); O.startVoice('task'); }
       if (q === 'shot') { O.pickImages(); }
+      if (q === 'ink') { hide(); O.inkPad({ mode: 'tasks' }); }
     });
   }
   function hide() { if (card) { card.remove(); card = null; } }

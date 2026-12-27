@@ -139,14 +139,15 @@
       h += '<h2 class="ntitle">' + esc(n.title) + '</h2>' +
         '<div class="nchips">' + areaChips(n) + '</div>' +
         (O.ui.tidying === n.id ? '<div class="ntidy shim">✦ Tidying your note…</div>' : !n.tidied && s.notesTidy !== 'off' ? '<div class="ntidy" style="color:var(--amber)">' + (n.tidyError === 'nokey' ? 'Add a Gemini or Groq key to tidy notes.' : n.tidyError === 'offline' ? 'Saved offline. ' : 'Not tidied yet. ') + (n.tidyError !== 'nokey' ? '<button class="btn small line" data-nact="tidy" style="margin-left:6px">✦ Tidy now</button>' : '') + '</div>' : '') +
-        '<div class="nbody">' + noteBodyHtml(n, O.ui.noteSelLine && O.ui.noteSelLine.id === n.id ? O.ui.noteSelLine.i : null) + '</div>';
+        (n.inkPending ? '<div class="ntidy" style="color:var(--amber)">✎ Handwriting not read yet <button class="btn small line" data-nact="inkRead" style="margin-left:6px">' + (n.inkPending === 'tasks' ? 'Make tasks' : 'Read it') + '</button></div>' : '') +
+        '<div class="nbody">' + noteBodyHtml(n, O.ui.noteSelLine && O.ui.noteSelLine.id === n.id ? O.ui.noteSelLine.i : null) + '</div>' + (O.inkHtml ? O.inkHtml(n) : '');
       if (O.ui.noteSelLine && O.ui.noteSelLine.id === n.id) h += '<div class="linebar" role="toolbar"><button data-nact="lineTask">✓ Make task</button><button data-nact="lineCopy">Copy</button><button data-nact="lineClose" aria-label="Close">' + I.close + '</button></div>';
       else h += '<div class="nhint">Tap a line to make a task from just that line.</div>';
       if (s.notesKeepRaw !== false && n.raw && n.tidied && plain(n.raw) !== plain(n.body)) h += '<details class="nraw"><summary>' + (n.source === 'voice' ? 'What you said' : 'Your original words') + '</summary><div>' + esc(n.raw) + '</div></details>';
     }
     if (tasks.length) h += '<div class="ntasks"><div class="label" style="margin-bottom:6px">Tasks from this note · ' + tasks.length + '</div>' + tasks.map(function (t) { return '<button class="ntask" data-nact="openTask" data-id="' + esc(t.id) + '"><span class="ringo' + (t.done ? ' d' : '') + '" style="border-color:' + esc(O.color(t.company)) + ';' + (t.done ? 'background:' + esc(O.color(t.company)) : '') + '"></span><span style="flex:1;min-width:0;text-align:left;' + (t.done ? 'text-decoration:line-through;color:var(--faint)' : '') + '">' + esc(t.title) + '</span><span style="font-size:11.5px;color:var(--faint)">' + esc(t.done ? 'Done' : O.fmtWhen(t) || 'No date') + '</span></button>'; }).join('') + '</div>';
     h += '</div>';
-    h += '<form class="addnote" data-addnote><input id="n-add" placeholder="Add to this note…" autocomplete="off" aria-label="Add to this note"><button type="button" class="addmic" data-nact="addVoice" aria-label="Speak to add">' + I.mic.replace(/20/g, '16') + '</button></form>';
+    h += '<form class="addnote" data-addnote><input id="n-add" placeholder="Add to this note…" autocomplete="off" aria-label="Add to this note"><button type="button" class="addmic" data-nact="addInk" aria-label="Write with your stylus">' + (I.ink || I.pen) + '</button><button type="button" class="addmic" data-nact="addVoice" aria-label="Speak to add">' + I.mic.replace(/20/g, '16') + '</button></form>';
     return h;
   }
   function drawNotePage(pg, id) {
@@ -216,6 +217,8 @@
     if (act === 'lineClose') { O.ui.noteSelLine = null; redrawNote(id); return; }
     if (act === 'openTask') { var tid = b.getAttribute('data-id'); if ($('.notepage')) O.closeSheet(true); O.openTaskById(tid); return; }
     if (act === 'addVoice') { O.ui.appendTo = id; O.startVoice('append'); return; }
+    if (act === 'addInk') { O.inkPad({ appendTo: id, onDone: function () { setTimeout(function () { redrawNote(id); }, 50); } }); return; }
+    if (act === 'inkRead') { O.readPendingInk(id); return; }
   }
   function copyText(t) {
     try { navigator.clipboard.writeText(t).then(function () { O.toast('Copied'); }, function () { O.toast('Couldn\'t copy'); }); }
@@ -336,7 +339,7 @@
     return '<button class="ncard ' + fontClass() + (on ? ' on' : '') + '" data-noteid="' + esc(n.id) + '" style="--nbg:' + tn[0] + ';--nline:' + tn[1] + ';--nedge:' + esc(c) + '">' +
       '<div class="nct"><span class="nctitle">' + (n.pinned ? '📌 ' : '') + esc(n.title) + '</span><span class="nctime">' + esc(fmtNoteTime(n.created)) + '</span></div>' +
       '<div class="ncp">' + (O.ui.tidying === n.id ? '<span class="shim">Tidying…</span>' : esc(O.notePreview(n))) + '</div>' +
-      '<div class="ncm">' + (n.area ? '<span class="nchip sm" style="background:' + esc(tint(n.area)[1]) + ';color:' + esc(darker(c)) + '">' + esc(n.area) + '</span>' : '') + (n.source === 'voice' ? '<span>🎙 voice</span>' : '') + (nt ? '<span style="color:var(--green)">✓ ' + nt + ' task' + (nt > 1 ? 's' : '') + '</span>' : '') + '</div></button>';
+      '<div class="ncm">' + (n.area ? '<span class="nchip sm" style="background:' + esc(tint(n.area)[1]) + ';color:' + esc(darker(c)) + '">' + esc(n.area) + '</span>' : '') + (n.source === 'voice' ? '<span>🎙 voice</span>' : n.ink && n.ink.length ? '<span>✎ handwritten</span>' : '') + (nt ? '<span style="color:var(--green)">✓ ' + nt + ' task' + (nt > 1 ? 's' : '') + '</span>' : '') + '</div></button>';
   }
   function filteredNotes() {
     var f = O.ui.noteFilter || 'all', q = (O.ui.noteQuery || '').toLowerCase().trim();
@@ -359,7 +362,7 @@
     var listHtml = groups.map(function (g) { return '<div class="label" style="margin:14px 2px 8px">' + g[0] + '</div><div class="stack">' + g[1].map(function (n) { return noteCard(n, !narrow && O.ui.noteSel === n.id); }).join('') + '</div>'; }).join('');
     if (!all.length) listHtml = '<div class="nempty ' + fontClass() + '"><div class="nemptyt">Your first idea goes here.</div><p>Type in the bar below with <b>Note</b> selected, start with “note:”, or tap the mic on this page and just talk. Orbit adds a title, date and area, and keeps your words.</p></div>';
     else if (!list.length) listHtml = '<div style="padding:30px 4px;color:var(--muted);font-size:13.5px">No notes match.</div>';
-    var newBtn = '<span class="splitbtn"><button class="btn dark" data-act="newNote">' + I.pen + ' New note</button><button class="btn dark" data-act="newNoteVoice" aria-label="Speak a note">' + I.mic.replace(/20/g, '16') + '</button></span>';
+    var newBtn = '<span class="splitbtn"><button class="btn dark" data-act="newNote">' + I.pen + ' New note</button><button class="btn dark" data-act="newNoteVoice" aria-label="Speak a note">' + I.mic.replace(/20/g, '16') + '</button><button class="btn dark" data-act="inkNote" aria-label="Write a note with your stylus">' + (I.ink || I.pen) + '</button></span>';
     var head;
     if (narrow) {
       head = '<h1 class="title" style="margin-top:6px">Notes</h1>' + O.phoneTabs('notes');
@@ -700,6 +703,8 @@
       row('Colour cards by area', 'Soft tints in the area\'s colour', sw(s.notesTint !== false, 'notesTint')) +
       row('Tidy with AI', 'Title and neat bullet points. Your words are kept.', '<select class="sel" data-set="notesTidy"><option value="off"' + (s.notesTidy === 'off' ? ' selected' : '') + '>Off</option><option value="title"' + (s.notesTidy === 'title' ? ' selected' : '') + '>Title only</option><option value="full"' + (s.notesTidy === 'full' ? ' selected' : '') + '>Full</option></select>') +
       row('Keep what you said', 'Show your original words under a tidied note', sw(s.notesKeepRaw !== false, 'notesKeepRaw')) +
+      row('Stylus on the bar opens the writing pad', 'Touch the task bar with your pen to start writing', sw(s.inkOnBar !== false, 'inkOnBar')) +
+      row('Fingers draw on the pad', 'Off: only the stylus draws, so your palm can rest on the screen', sw(!!s.inkFinger, 'inkFinger')) +
       row('Mic on Notes makes a note', 'On the Notes page, the mic saves a note', sw(s.notesMicNote !== false, 'notesMicNote')) +
       row('Default area', 'For notes Orbit can\'t place', '<select class="sel" data-set="notesDefaultArea"><option value="">Ask me</option>' + s.areas.map(function (a) { return '<option' + (s.notesDefaultArea === a.name ? ' selected' : '') + '>' + esc(a.name) + '</option>'; }).join('') + '</select>') +
       row('Export notes', O.notes().length + ' notes as one Markdown file', '<button class="btn small line" data-act="exportNotes">Export</button>') + '</div>';

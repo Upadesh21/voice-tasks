@@ -913,3 +913,25 @@ html.quickbye .quickcard, html.quickbye .scrim { transition: opacity .2s, transf
 .hacts .chip { flex: none; gap: 6px; }
 .hacts .chip svg { width: 15px; height: 15px; color: var(--link); }
 .hbtns .btn svg { width: 16px; height: 16px; }
+
+/* ================= handwriting pad ================= */
+.inkpad { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 80; background: var(--paper); display: flex; flex-direction: column; animation: fade .2s; --rule: #EEE7D8; --nink: #2C2A3A; }
+html.dark .inkpad { --rule: #2E2C46; --nink: #ECEAF6; }
+html.inking body { overflow: hidden; }
+html.quick .inkpad { visibility: visible; }
+.inkbar { display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; border-bottom: 1px solid var(--line); background: var(--card); flex-wrap: wrap; }
+.inkbar .grow { flex: 1; }
+.inkto { font-size: 13.5px; color: var(--muted); }
+.inktools { display: flex; gap: 4px; }
+.inktools .iconbtn { width: 38px; height: 38px; font-size: 16px; }
+.inktools .iconbtn.on { background: var(--accentbg); color: var(--link); border-color: var(--accent); }
+.inkhint { position: absolute; top: calc(78px + env(safe-area-inset-top)); left: 0; right: 0; text-align: center; font-family: var(--hand); font-size: 17px; color: var(--faint); pointer-events: none; }
+.inkstage { flex: 1; position: relative; touch-action: pan-y; overflow: hidden; }
+.inkstage canvas { display: block; touch-action: none; cursor: crosshair; }
+.inkfoot { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px 14px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--card); font-size: 12.5px; color: var(--muted); }
+.inkfoot .btn[disabled] { opacity: .35; }
+.inkpages { margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.inkpages .label { margin-bottom: 6px; }
+.inksvg { display: block; width: 100%; max-height: 520px; fill: none; stroke: var(--nink); stroke-linecap: round; stroke-linejoin: round; margin-bottom: 10px; }
+.inksvg.sm { max-height: 150px; }
+.inkhead { background: var(--paper); border: 1px solid var(--line); border-radius: 5px 14px 14px 14px; padding: 8px 12px 0; max-height: 200px; overflow-y: auto; }
