@@ -10,7 +10,6 @@ import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.webkit.MimeTypeMap;
-import androidx.core.content.FileProvider;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
@@ -117,7 +116,7 @@ final class Files {
         File dir = f.getParentFile(); f.delete(); if (dir != null) dir.delete();
     }
 
-    static Uri shareUri(Context c, File f) { return FileProvider.getUriForFile(c, c.getPackageName() + ".files", f); }
+    static Uri shareUri(Context c, File f) { return FileShare.uriFor(c, f); }
 
     static boolean open(Context c, File f, String mime) {
         try {
