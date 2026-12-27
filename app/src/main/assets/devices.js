@@ -31,18 +31,46 @@
     var body = JSON.stringify({ push: msg, id: O.S().syncId || '', name: msg.from });
     var p = list[0];
     return O.call('syncRequest', [p.host, p.secret, body], opts.timeout || 30000).then(function (r) {
-      if (r.ok) { var o = {}; try { o = JSON.parse(r.body); } catch (e) { } return { ok: true, reply: o.reply || o }; }
+      if (r.ok) return check(r.body);
+      var why = errText(r.body);
+      if (why !== 'unreachable') return { ok: false, error: why };
       return O.call('syncDiscover', [], 4000).then(function (d) {
         var found = null; try { found = JSON.parse(d.body || '[]').filter(function (x) { return x.id === p.id; })[0]; } catch (e) { }
         if (!found || found.host === p.host) return { ok: false, error: 'unreachable' };
         p.host = found.host; O.save();
-        return O.call('syncRequest', [p.host, p.secret, body], opts.timeout || 30000).then(function (r2) { var o2 = {}; try { o2 = JSON.parse(r2.body); } catch (e) { } return { ok: r2.ok, reply: o2.reply || o2, error: r2.ok ? '' : 'unreachable' }; });
+        return O.call('syncRequest', [p.host, p.secret, body], opts.timeout || 30000).then(function (r2) { if (r2.ok) return check(r2.body); var o2 = {}; try { o2 = JSON.parse(r2.body); } catch (e) { } return { ok: r2.ok, reply: o2.reply || o2, error: r2.ok ? '' : 'unreachable' }; });
       });
     });
   };
+  // The other device answers every push with {ok:true}. Anything else means it's on an older Orbit
+  // (it treated the push as a normal sync) or it couldn't handle it.
+  function check(bodyText) {
+    var o = {}; try { o = JSON.parse(bodyText); } catch (e) { }
+    var rep = o.reply;
+    if (!rep || typeof rep !== 'object' || rep.ok === undefined) return { ok: false, error: 'old' };
+    if (rep.ok === false) return { ok: false, error: rep.error || 'failed', reply: rep };
+    return { ok: true, reply: rep };
+  }
+  function errText(e) {
+    e = String(e || '');
+    if (/busy/.test(e)) return 'open';
+    if (/not paired/.test(e)) return 'unpaired';
+    return 'unreachable';
+  }
+  O.pushErr = errText;
   function otherName() { var p = peers()[0]; return p ? p.name : (ME() === 'laptop' ? 'tablet' : 'laptop'); }
   function noPeer() { O.toast('Pair your ' + (ME() === 'laptop' ? 'tablet' : 'laptop') + ' first: Settings › Devices & sync', { ms: 5000 }); }
-  function failed(r) { O.toast(r.error === 'nopeer' ? 'Pair your other device first (Settings › Devices & sync)' : 'Couldn\'t reach ' + otherName() + '. Is Orbit open on it, on the same Wi-Fi?', { ms: 5000 }); }
+  function failed(r) {
+    var e = r.error, n = otherName();
+    var t = e === 'nopeer' ? 'Pair your other device first (Settings › Devices & sync)'
+      : e === 'old' ? n + ' got it but has an older Orbit. Update Orbit on it to 2.4'
+      : e === 'open' ? 'Open Orbit on ' + n + ' and try again'
+      : e === 'unpaired' ? n + ' doesn\'t know this device any more. Pair them again in Settings › Devices & sync'
+      : e === 'clipboard' ? n + ' couldn\'t put the image on its clipboard'
+      : e === 'unknown' ? n + ' has an older Orbit. Update it to 2.4'
+      : 'Couldn\'t reach ' + n + '. Is Orbit running on it, on the same Wi-Fi?';
+    O.toast(t, { ms: 7000 });
+  }
   // incoming
   O.onPush = function (m, peer) {
     var h = HANDLERS[m.type];
@@ -299,7 +327,8 @@
     return { ok: true };
   };
   HANDLERS.clipimg = function (m) {   // a marked-up screenshot comes back to the laptop
-    try { A().clipSetImage(m.b64); } catch (e) { }
+    var okc = false; try { okc = A().clipSetImage(m.b64) !== false; } catch (e) { }
+    if (!okc) return { ok: false, error: 'clipboard' };
     lastRemote = hash(m.b64);
     try { A().notifyLocal && A().notifyLocal('Marked-up screenshot copied', 'Press Ctrl+V to paste it'); } catch (e) { }
     O.toast('Marked-up screenshot copied · press Ctrl+V', { tick: true, ms: 6000 });
@@ -361,7 +390,9 @@
     function exportB64() {
       var c2 = document.createElement('canvas'); c2.width = img.width; c2.height = img.height; var g2 = c2.getContext('2d');
       g2.drawImage(img, 0, 0); st.ops.forEach(function (op) { drawOp(g2, op, 1); });
-      return c2.toDataURL('image/png').split(',')[1];
+      var out = c2.toDataURL('image/png').split(',')[1];
+      if (out.length > 6000000) out = c2.toDataURL('image/jpeg', 0.92).split(',')[1];   // huge screenshots: JPEG keeps it quick over Wi-Fi
+      return out;
     }
     function close() { window.removeEventListener('resize', fit); el.remove(); }
     el.addEventListener('click', function (e) {
