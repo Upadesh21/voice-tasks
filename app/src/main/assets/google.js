@@ -35,6 +35,16 @@
     });
   }
   function j(r) { try { return JSON.parse(r.body); } catch (e) { return null; } }
+  // A plain-words reason for a failed Google call, so the user knows what to fix.
+  function why(r, what) {
+    var msg = ''; try { var o = JSON.parse(r.body); msg = (o.error && (o.error.message || o.error_description || o.error)) || ''; } catch (e) { msg = String(r.body || '').slice(0, 160); }
+    if (typeof msg !== 'string') msg = JSON.stringify(msg).slice(0, 160);
+    if (r.status === 0) return /blocked/.test(msg) ? what + ' blocked' : 'No internet for ' + what;
+    if (r.status === 401) return 'Google sign-in expired. Tap Disconnect, then Connect again.';
+    if (r.status === 403 && /insufficient|scope|permission/i.test(msg)) return 'Google didn\'t give Orbit ' + what + ' permission. Tap Disconnect, then Connect again and tick every box on Google\'s screen.';
+    if (r.status === 403 && /has not been used|disabled|not enabled/i.test(msg)) return 'The ' + what + ' API is off in Google Cloud. Enable it there, wait 5 minutes, then try again.';
+    return what + ' failed (' + r.status + '): ' + msg.slice(0, 140);
+  }
 
   // ================= Gmail → review =================
 
@@ -57,7 +67,7 @@
     var label = (s.gmailLabel || 'Orbit').trim(), seen = O.data.mailSeen = O.data.mailSeen || {};
     var q = encodeURIComponent('label:"' + label.replace(/"/g, '') + '" newer_than:30d');
     return api('GET', 'https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=15&q=' + q).then(function (r) {
-      if (!r.ok) { busy = false; if (manual) O.toast(r.status === 401 || r.status === 403 ? 'Reconnect Google in Settings' : 'Gmail didn\'t answer'); return 0; }
+      if (!r.ok) { busy = false; if (manual) O.toast(why(r, 'Gmail'), { ms: 9000 }); return 0; }
       var ids = ((j(r) || {}).messages || []).map(function (m) { return m.id; }).filter(function (id) { return !seen[id]; }).slice(0, 5);
       if (!ids.length) { busy = false; s.gmailChecked = Date.now(); O.save(); if (manual) O.toast('No new emails with the ' + label + ' label'); return 0; }
       var chain = Promise.resolve(0);
@@ -131,12 +141,14 @@
     if (!s.googleEmail) return Promise.resolve(false);
     if (!pass) { if (manual) setPass(function () { O.driveBackup(true); }); return Promise.resolve(false); }
     var name = 'orbit-backup-' + O.dayKey(O.today0()) + '.orbit';
+    if (!window.crypto || !crypto.subtle) { if (manual) O.toast('This device can\'t encrypt backups (update Android System WebView from the Play Store)', { ms: 7000 }); return Promise.resolve(false); }
     return enc(JSON.stringify(O.cleanCopy ? O.cleanCopy() : O.data), pass).then(function (blob) {
       var boundary = 'orbit' + Date.now();
       var body = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify({ name: name, parents: ['appDataFolder'] }) + '\r\n--' + boundary + '\r\nContent-Type: application/json\r\n\r\n' + blob + '\r\n--' + boundary + '--';
       return api('POST', 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', body, 'multipart/related; boundary=' + boundary);
     }).then(function (r) {
-      if (!r.ok) { if (manual) O.toast('Drive backup failed'); return false; }
+      if (!r.ok) { if (manual) O.toast(why(r, 'Drive'), { ms: 9000 }); O.S().driveError = why(r, 'Drive'); O.save(); return false; }
+      O.S().driveError = '';
       s.driveBackupAt = Date.now(); O.save();
       // keep the 12 newest
       api('GET', 'https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=createdTime%20desc&pageSize=100&fields=files(id,name,createdTime)').then(function (lr) {
@@ -144,12 +156,12 @@
       });
       if (manual) { O.toast('Backed up to Google Drive', { tick: true }); O.render(); }
       return true;
-    });
+    }, function (e) { if (manual) O.toast('Drive backup failed: ' + (e && e.message || 'encryption error'), { ms: 8000 }); return false; });
   };
   function driveRestore() {
     api('GET', 'https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=createdTime%20desc&pageSize=12&fields=files(id,name,createdTime,size)').then(function (r) {
       var files = (j(r) || {}).files || [];
-      if (!r.ok) { O.toast('Couldn\'t reach Drive'); return; }
+      if (!r.ok) { O.toast(why(r, 'Drive'), { ms: 9000 }); return; }
       if (!files.length) { O.toast('No Drive backups yet'); return; }
       var sc = O.sheet('<div class="sheethead"><button class="btn ghost" data-close style="padding:0">Cancel</button><b>Restore from Drive</b><span style="width:50px"></span></div><p class="sub" style="margin-top:0">Merges into what you have. Nothing is deleted.</p><div class="stack" style="gap:6px">' +
         files.map(function (f) { return '<button class="tplrow" data-fid="' + esc(f.id) + '"><span class="tplic">' + I.cloud + '</span><span class="grow"><b>' + esc(O.fmtDay(new Date(f.createdTime).getTime(), true)) + '</b><small>' + Math.round((f.size || 0) / 1024) + ' KB</small></span><span class="btn small line">Restore</span></button>'; }).join('') + '</div>');
@@ -215,7 +227,7 @@
     var rv = (O.data.review || []).filter(function (r) { return !r.done; }).length;
     h += '<div class="srow"><div class="sl"><b>Gmail label</b><small>Add this label to an email to turn it into tasks · checked every 10 min' + (s.gmailChecked ? ' · last ' + esc(O.fmtTime(s.gmailChecked)) : '') + '</small></div><span style="display:flex;gap:8px;align-items:center"><input class="inp" data-set="gmailLabel" value="' + esc(s.gmailLabel || 'Orbit') + '" style="width:96px;height:34px;font-size:13px"><button class="switch' + (s.gmailOn !== false ? ' on' : '') + '" role="switch" aria-checked="' + (s.gmailOn !== false) + '" data-act="toggleGmail"></button></span></div>' +
       '<div class="srow"><div class="sl"><b>Check now</b><small>' + (rv ? rv + ' waiting for review on Home' : 'Nothing waiting') + '</small></div><button class="btn small line" data-act="gCheck">Check</button></div>' +
-      '<div class="srow"><span class="gic">' + I.cloud + '</span><div class="sl"><b>Drive backup</b><small>Weekly, encrypted, in Orbit\'s private Drive folder' + (s.driveBackupAt ? ' · last ' + esc(O.fmtDay(s.driveBackupAt)) : '') + '</small></div><button class="switch' + (s.driveBackup ? ' on' : '') + '" role="switch" aria-checked="' + !!s.driveBackup + '" data-act="toggleDrive"></button></div>' +
+      '<div class="srow"><span class="gic">' + I.cloud + '</span><div class="sl"><b>Drive backup</b><small>Weekly, encrypted, in Orbit\'s private Drive folder' + (s.driveBackupAt ? ' · last ' + esc(O.fmtDay(s.driveBackupAt)) : '') + (s.driveError ? '<br><span style="color:var(--coralink)">' + esc(s.driveError) + '</span>' : '') + '</small></div><button class="switch' + (s.driveBackup ? ' on' : '') + '" role="switch" aria-checked="' + !!s.driveBackup + '" data-act="toggleDrive"></button></div>' +
       '<div class="srow"><div class="sl"><b>Drive copy</b><small>Paste a Google Doc link in the bar to save it as a note</small></div><span style="display:flex;gap:6px"><button class="btn small line" data-act="gBackup">Back up</button><button class="btn small line" data-act="gRestore">Restore</button></span></div>';
     return h + '</div>';
   };
