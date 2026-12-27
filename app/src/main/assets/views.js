@@ -96,6 +96,8 @@
     h += nav('home', I.home, 'Home') + nav('today', I.today, 'Today', c.today) + nav('inbox', I.inbox, 'Inbox', c.inbox) + nav('upcoming', I.upcoming, 'Upcoming', c.upcoming);
     h += nav('people', I.people, 'People', people || null) + nav('habits', I.flame, 'Habits', O.habitsLeft ? O.habitsLeft() || null : null);
     h += nav('notes', I.notes, 'Notes', O.notes ? O.notes().length || null : null) + nav('checklists', I.listck, 'Checklists');
+    h += nav('devices', I.tablet || I.sync, 'Devices') + (O.S().syncPeers && O.S().syncPeers.length ? nav('scratch', I.scratch || I.notes, 'Scratchpad') + (window.Android && Android.platform && Android.platform() === 'windows' ? '' : nav('keyboard', I.kb || I.notes, 'Laptop keyboard')) : '');
+    if (O.data.review && O.data.review.some(function (r) { return !r.done && r.kind === 'wa'; })) h += nav('waReview', I.wa || I.inbox, 'From WhatsApp', O.data.review.filter(function (r) { return !r.done && r.kind === 'wa'; }).length);
     h += nav('summary', I.summary, 'Summary', null, s.summaryOn ? '<span class="pill">' + esc(O.fmtShortTime(O.atMinutes(Date.now(), hm(s.summaryTime)))) + '</span>' : '') + nav('weekly', I.sync, 'Weekly review');
     var cl = O.clientCounts ? O.clientCounts() : [];
     if (cl.length) {
@@ -163,14 +165,16 @@
       h += '<div class="headrow" style="margin-top:6px"><div class="grow"><div style="font-size:13px;color:var(--faint);font-weight:500;display:flex;align-items:center;gap:6px">' + O.WD[d.getDay()] + ', ' + d.getDate() + ' ' + O.MO[d.getMonth()] + (O.weatherChip ? O.weatherChip(true) : '') + '</div><h1 class="title" style="margin-top:2px">Today</h1></div>' +
         '<div class="ringcard">' + O.ring(c.done, c.total, 34) + '<b style="font-size:13px">' + c.done + ' of ' + c.total + '</b></div></div>';
       h += tabs('today', c);
+      if (O.tzStripHtml) h += O.tzStripHtml(true);
     } else {
       h += '<div class="datepill"><span class="ic">' + (d.getHours() >= 18 || d.getHours() < 5 ? I.moon : I.sun) + '</span><b>' + O.WD[d.getDay()] + '</b><span>' + d.getDate() + ' ' + O.MO[d.getMonth()] + '</span></div>';
       h += '<div class="headrow"><div class="grow"><h1 class="hello">' + O.greeting() + (s.name ? ', ' + esc(s.name) : '') + '.</h1><p class="sub">' + todayLine(c) + '</p></div>' +
         '<div class="ringcard rise">' + O.ring(c.done, c.total, 44) + '<div><b>' + c.done + ' of ' + c.total + ' done</b><small>' + weekDone() + ' this week</small></div></div></div>';
+      if (O.tzStripHtml) h += O.tzStripHtml(false);
     }
     h += O.renderBanners();
     h += '<div class="sechead"><h2>Your day</h2><span class="hint">' + (narrow ? 'Hold a task and drag to change its time' : 'Hold and drag a task to change its time · snaps to 15 min') + '</span></div>';
-    if (!list.length) {
+    if (!list.length && !(O.calTodayRows && O.calTodayRows(0, 1440).length)) {
       h += '<div class="empty rise"><b>' + (c.upcoming ? 'Nothing left for today' : 'A clear day') + '</b>Tap the mic and say what you need to do, or type it below.<br>Orbit sorts it into the right place.</div>';
       return h;
     }
@@ -191,10 +195,14 @@
       var body = '';
       if (dn.length) body += doneFold(dn);
       var nowPlaced = false;
-      items.forEach(function (t) {
-        if (state === ' current' && !nowPlaced && O.minutesOf(t.due) > nowM) { body += nowLine(nowM); nowPlaced = true; }
-        body += O.card(t, { timeOnly: true, drag: true });
+      var rows = items.map(function (t) { return { m: O.minutesOf(t.due), html: O.card(t, { timeOnly: true, drag: true }) }; });
+      if (O.calTodayRows) O.calTodayRows(b.from, b.to).forEach(function (r) { rows.push(r); });
+      rows.sort(function (x, y) { return x.m - y.m; });
+      rows.forEach(function (r) {
+        if (state === ' current' && !nowPlaced && r.m > nowM) { body += nowLine(nowM); nowPlaced = true; }
+        body += r.html;
       });
+      items = rows;
       if (state === ' current' && !nowPlaced) body += nowLine(nowM);
       if (!items.length && !dn.length && state !== ' current') body += '<div class="free">Free · drag a task here</div>';
       h += '<div class="band' + state + '" data-band="' + b.key + '" data-from="' + b.from + '" data-to="' + b.to + '" data-start="' + b.start + '"><div class="band-head"><b>' + b.name + '</b><small>' + (narrow ? '· ' : '') + b.range + '</small><span class="bdot"></span></div><div class="band-body">' + body + '</div></div>';
@@ -388,12 +396,12 @@
     var provs = ['groq', 'gemini', 'cerebras', 'mistral'].filter(function (k) { return O.provKey && O.provKey(k); }).length;
     var gconn = O.googleSummary ? O.googleSummary() : '';
     var groups = [
-      ['ai', I.spark, 'AI &amp; connections', provs + ' of 4 AI services connected' + (gconn ? ' · ' + gconn : ''), (O.renderAISettings ? O.renderAISettings() : ai) + (O.renderGoogleSettings ? O.renderGoogleSettings() : '')],
+      ['ai', I.spark, 'AI &amp; connections', provs + ' of 4 AI services connected' + (gconn ? ' · ' + gconn : ''), (O.renderAISettings ? O.renderAISettings() : ai) + (O.renderGoogleSettings ? O.renderGoogleSettings() : '' ) + (O.renderWaSettings ? O.renderWaSettings() : '')],
       ['areas', I.grip, 'Areas &amp; clients', s.areas.length + ' areas · ' + s.areas.reduce(function (n, a) { return n + a.subs.length; }, 0) + ' subcategories' + ((s.clients || []).length ? ' · ' + s.clients.length + ' clients' : ''), areas + (O.renderClientSettings ? O.renderClientSettings() : '')],
       ['rem', I.bell || I.clock || '', 'Reminders &amp; summary', earlyLbl + (s.quietOn ? ' · quiet ' + esc(s.quietStart) + '–' + esc(s.quietEnd) : '') + (s.summaryOn ? ' · summary ' + esc(s.summaryTime) : ''), rem],
       ['habits', I.focus, 'Habits, journal &amp; focus', (O.habitSummary ? O.habitSummary() : '') || (s.focusMins || 25) + ' min focus rounds', (O.renderHabitSettings ? O.renderHabitSettings() : '')],
       ['notes', I.pen, 'Notes &amp; weather', ({ hand: 'Handwritten', elegant: 'Elegant', clean: 'Clean' }[s.notesFont] || 'Handwritten') + ' · ' + (s.notesPaper || 'lined') + ' · ' + esc(s.city || 'no city') + ', °' + (s.units === 'f' ? 'F' : 'C'), nw],
-      ['dev', I.sync || I.spark, 'Devices &amp; sync', (s.syncPeers || []).length ? 'Paired with ' + s.syncPeers.map(function (p) { return esc(p.name); }).join(', ') : 'Not paired yet', dev],
+      ['dev', I.sync || I.spark, 'Devices &amp; sync', (s.syncPeers || []).length ? 'Paired with ' + s.syncPeers.map(function (p) { return esc(p.name); }).join(', ') : 'Not paired yet', dev + (O.renderDeviceSettings ? O.renderDeviceSettings() : '')],
       ['hist', I.archive || I.clock || '', 'History &amp; backups', (O.historySummary ? O.historySummary() : 'Daily backup ' + (s.autoBackup ? 'on' : 'off')), (O.renderHistorySettings ? O.renderHistorySettings() : '') + app.replace(/^[\s\S]*?(<div class="srow"><div class="sl"><b>Daily backup)/, '<div class="sec">$1').replace(/<div class="srow"><div class="sl"><b>Battery[\s\S]*$/, '</div>')],
       ['dict', I.book || I.pen, 'Dictionary &amp; context', (s.fixes || []).length + ' words' + (s.context ? ' · ' + esc(s.contextName || 'context file') : ''), ctx + '<div class="sec"><div class="srow link" data-act="go" data-view="dictionary"><div class="sl"><b>Open the dictionary</b><small>Words Orbit learned to spell your way</small></div><span style="color:var(--faint)">›</span></div></div>'],
       ['app', I.menu, 'App', (s.startView === 'today' ? 'Today first' : 'Home first') + ' · ' + (s.theme || 'light') + ' · ' + esc(ver || ''), (O.renderAppSettings ? O.renderAppSettings() : '') + app]

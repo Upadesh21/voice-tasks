@@ -381,7 +381,7 @@
     var startMin = Math.max(Math.ceil((new Date().getHours() * 60 + new Date().getMinutes() + 10) / 15) * 15, 9 * 60), endMin = O.hm(O.S().dayEnd || '19:00');
     function localPlan() {
       // fill free 15-minute slots between fixed tasks, urgent first; anything that doesn't fit goes to tomorrow
-      var busy = fixed.map(function (t) { var m = new Date(t.due).getHours() * 60 + new Date(t.due).getMinutes(); return [m, m + (t.minutes || 30)]; });
+      var busy = fixed.map(function (t) { var m = new Date(t.due).getHours() * 60 + new Date(t.due).getMinutes(); return [m, m + (t.minutes || 30)]; }).concat(O.planBusy ? O.planBusy() : []);
       var cur = startMin, out = [], later = [];
       flexible.forEach(function (t) {
         var len = Math.min(120, t.minutes || 30);
@@ -416,7 +416,7 @@
       var prompt = ['You plan the rest of today for a busy project manager in Kathmandu. Current time ' + O.fmtTime(now) + '; plan between ' + O.fmtTime(O.atMinutes(t0, startMin)) + ' and ' + O.fmtTime(O.atMinutes(t0, endMin)) + '.',
         'Keep FIXED tasks where they are. Place FLEXIBLE tasks into free time: urgent and overdue client work first, a 45-90 minute focus block for the biggest job, small tasks batched together, short breaks between. Estimate minutes when missing (5-90). Leave 10% slack. Anything that does not fit goes to tomorrow.',
         'Respond with JSON only: {"slots":[{"id":"...","start":"HH:MM","minutes":30}],"tomorrow":["id"],"note":"one friendly sentence explaining the plan"}',
-        'FIXED: ' + JSON.stringify(fixedL), 'FLEXIBLE: ' + JSON.stringify(flexL)].join('\n');
+        'FIXED: ' + JSON.stringify(fixedL), 'MEETINGS (busy, do not overlap): ' + JSON.stringify((O.calEventsBetween ? O.calEventsBetween(Date.now(), t1) : []).map(function (e) { return { title: e.title, from: O.fmtTime(e.start), to: O.fmtTime(e.end) }; })), 'FLEXIBLE: ' + JSON.stringify(flexL)].join('\n');
       O.ask(prompt, { timeout: 20000 }).then(function (r) {
         if (!r.ok) return done(localPlan());
         try {

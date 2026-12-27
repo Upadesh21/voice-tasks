@@ -4,7 +4,7 @@
   var O = window.O, P = window.Parser, esc = O.esc, I = O.I, App = window.App;
   var A = function () { return window.Android; };
   var $ = function (s, r) { return (r || document).querySelector(s); };
-  var SCOPES = ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/drive.appdata', 'https://www.googleapis.com/auth/drive.readonly'];
+  var SCOPES = ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/drive.appdata', 'https://www.googleapis.com/auth/drive.readonly', 'https://www.googleapis.com/auth/calendar.events'];
   var token = null, tokenAt = 0, busy = false;
   function has(fn) { try { return typeof A()[fn] === 'function'; } catch (e) { return false; } }
   O.googleAvailable = function () { return has('googleConnect') && has('googleApi'); };
@@ -34,6 +34,7 @@
       });
     });
   }
+  O.googleApi = function (m, u, b, c) { return api(m, u, b, c); };
   function j(r) { try { return JSON.parse(r.body); } catch (e) { return null; } }
   // A plain-words reason for a failed Google call, so the user knows what to fix.
   function why(r, what) {
@@ -228,6 +229,7 @@
     h += '<div class="srow"><div class="sl"><b>Gmail label</b><small>Add this label to an email to turn it into tasks · checked every 10 min' + (s.gmailChecked ? ' · last ' + esc(O.fmtTime(s.gmailChecked)) : '') + '</small></div><span style="display:flex;gap:8px;align-items:center"><input class="inp" data-set="gmailLabel" value="' + esc(s.gmailLabel || 'Orbit') + '" style="width:96px;height:34px;font-size:13px"><button class="switch' + (s.gmailOn !== false ? ' on' : '') + '" role="switch" aria-checked="' + (s.gmailOn !== false) + '" data-act="toggleGmail"></button></span></div>' +
       '<div class="srow"><div class="sl"><b>Check now</b><small>' + (rv ? rv + ' waiting for review on Home' : 'Nothing waiting') + '</small></div><button class="btn small line" data-act="gCheck">Check</button></div>' +
       '<div class="srow"><span class="gic">' + I.cloud + '</span><div class="sl"><b>Drive backup</b><small>Weekly, encrypted, in Orbit\'s private Drive folder' + (s.driveBackupAt ? ' · last ' + esc(O.fmtDay(s.driveBackupAt)) : '') + (s.driveError ? '<br><span style="color:var(--coralink)">' + esc(s.driveError) + '</span>' : '') + '</small></div><button class="switch' + (s.driveBackup ? ' on' : '') + '" role="switch" aria-checked="' + !!s.driveBackup + '" data-act="toggleDrive"></button></div>' +
+      '<div class="srow"><span class="gic">' + (I.cal || I.clock) + '</span><div class="sl"><b>Google Calendar</b><small>' + (s.calError === 'reconnect' ? '<span style="color:var(--coralink)">Tap Disconnect, then Connect again to allow Calendar</span>' : 'Meetings show in Today; Plan my day works around them' + (O.cal && O.cal.at ? ' · updated ' + esc(O.fmtTime(O.cal.at)) : '')) + '</small></div><span style="display:flex;gap:8px;align-items:center"><button class="btn small line" data-act="calRefresh">Refresh</button><button class="switch' + (s.calOn !== false ? ' on' : '') + '" role="switch" aria-checked="' + (s.calOn !== false) + '" data-act="calToggle"></button></span></div>' +
       '<div class="srow"><div class="sl"><b>Drive copy</b><small>Paste a Google Doc link in the bar to save it as a note</small></div><span style="display:flex;gap:6px"><button class="btn small line" data-act="gBackup">Back up</button><button class="btn small line" data-act="gRestore">Restore</button></span></div>';
     return h + '</div>';
   };

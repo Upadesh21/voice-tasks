@@ -54,7 +54,8 @@ public class MainActivity extends Activity implements Recorder.Listener {
     public static final String ACTION_SUMMARY = "com.upadesh.voicetasks.SUMMARY";
     public static final String ACTION_TYPE = "com.upadesh.voicetasks.TYPE";
     public static final String ACTION_SHOT = "com.upadesh.voicetasks.SHOT";
-    private static final int REQ_EXPORT = 12, REQ_IMPORT = 13, REQ_NOTIFY = 14, REQ_MIC = 15, REQ_IMAGES = 16, REQ_GAUTH = 17;
+    private static final int REQ_EXPORT = 12, REQ_IMPORT = 13, REQ_NOTIFY = 14, REQ_MIC = 15, REQ_IMAGES = 16, REQ_GAUTH = 17, REQ_ATTACH = 18, REQ_SEND = 19;
+    private String attachFor = null;
     static final String SHA1 = "25:9C:F4:A8:F9:B1:0B:40:2C:13:EF:6C:34:EC:B5:D2:84:72:99:A8";
     private String gauthReq = null;
 
@@ -85,13 +86,26 @@ public class MainActivity extends Activity implements Recorder.Listener {
         public String deviceName() { return MainActivity.this.deviceName(); }
         public byte[] secretFor(String peerId) { return peerSecrets.get(peerId); }
         public String handle(String kind, String peerId, String json) {
-            if (!pageReady) return null;
+            if (!pageReady) return queuePush(json);
             String rid = "s" + System.nanoTime();
             Sync.WAIT.put(rid, new Sync.Waiter());
             js("window.App && App.onSyncIn(" + JSONObject.quote(rid) + "," + JSONObject.quote(kind) + "," + JSONObject.quote(peerId) + "," + JSONObject.quote(json) + ")");
             return Sync.await(rid, 10000);
         }
     };
+
+    /** While the page is closed, keep links, files and screenshots sent from the laptop for later. */
+    private String queuePush(String json) {
+        try {
+            JSONObject o = new JSONObject(json), p = o.optJSONObject("push");
+            if (p == null) return null;
+            String type = p.optString("type");
+            if (!"link".equals(type) && !"file".equals(type) && !"shot".equals(type)) return null;
+            File d = new File(getFilesDir(), "pushq"); d.mkdirs();
+            try (FileOutputStream os = new FileOutputStream(new File(d, System.currentTimeMillis() + ".json"))) { os.write(json.getBytes(StandardCharsets.UTF_8)); }
+            return new JSONObject().put("reply", new JSONObject().put("ok", true).put("queued", true)).toString();
+        } catch (Exception e) { return null; }
+    }
 
     private WebView web;
     private volatile boolean pageReady = false;
@@ -102,6 +116,11 @@ public class MainActivity extends Activity implements Recorder.Listener {
     private long lastLevelAt = 0;
 
     /** Called after a notification button changes data, so an open app shows it straight away. */
+    static void notifyNotifs() {
+        MainActivity a = current.get();
+        if (a != null && a.pageReady) a.js("window.App && App.onNotifs && App.onNotifs()");
+    }
+
     static void notifyDataChanged() {
         MainActivity a = current.get();
         if (a != null && a.pageReady) a.js("window.App && App.reload()");
@@ -202,6 +221,9 @@ public class MainActivity extends Activity implements Recorder.Listener {
                     pending.put("imagesLoading", uris.size());
                     net.execute(() -> deliverImages(Images.toJson(this, uris)));
                 }
+            } else if (Intent.ACTION_PROCESS_TEXT.equals(action)) {
+                CharSequence text = i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
+                if (text != null && text.length() > 0) pending.put("shared", text.toString());
             } else if (Intent.ACTION_SEND.equals(action)) {
                 CharSequence text = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
                 CharSequence subject = i.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
@@ -355,6 +377,20 @@ public class MainActivity extends Activity implements Recorder.Listener {
             }
             if (uris.isEmpty()) { if (isQuick()) js("App.onImagesCancelled && App.onImagesCancelled()"); }
             else { js("App.onImagesLoading && App.onImagesLoading(" + uris.size() + ")"); net.execute(() -> deliverImages(Images.toJson(this, uris))); }
+        } else if (requestCode == REQ_ATTACH || requestCode == REQ_SEND) {
+            final java.util.List<Uri> uris = new java.util.ArrayList<>();
+            if (resultCode == RESULT_OK && data != null) {
+                if (data.getClipData() != null) for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri());
+                else if (data.getData() != null) uris.add(data.getData());
+            }
+            if (uris.isEmpty()) return;
+            if (requestCode == REQ_ATTACH) {
+                final String tid = attachFor; attachFor = null;
+                net.execute(() -> { JSONArray a = Files.attach(this, uris); js("App.onFileAttached(" + JSONObject.quote(tid) + "," + JSONObject.quote(a.toString()) + ")"); });
+            } else {
+                js("App.toast('Getting ' + " + uris.size() + " + (" + uris.size() + " === 1 ? ' file' : ' files') + ' ready…')");
+                net.execute(() -> { JSONArray a = Files.forSending(this, uris); js("App.onSendPicked(" + JSONObject.quote(a.toString()) + ")"); });
+            }
         } else if (requestCode == REQ_GAUTH) {
             String rid = gauthReq; gauthReq = null;
             if (rid == null) return;
@@ -606,6 +642,111 @@ public class MainActivity extends Activity implements Recorder.Listener {
                 catch (Exception e) { js("App.toast('No gallery app found')"); }
             });
         }
+
+        // ----- 2.4: files on tasks (this device only) -----
+        @JavascriptInterface
+        public void attachFiles(final String taskId, final String kind) {
+            runOnUiThread(() -> {
+                attachFor = taskId;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.setType("image".equals(kind) ? "image/*" : "*/*");
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                try { startActivityForResult(Intent.createChooser(i, "Attach to task"), REQ_ATTACH); }
+                catch (Exception e) { js("App.toast('No file picker found')"); }
+            });
+        }
+        @JavascriptInterface public String fileStatus(String ids) { return Files.status(MainActivity.this, ids); }
+        @JavascriptInterface public String fileRead(String id) { return Files.readB64(MainActivity.this, id); }
+        @JavascriptInterface public boolean fileWrite(String id, String name, String mime, String b64) { return Files.write(MainActivity.this, id, name, b64); }
+        @JavascriptInterface public void fileDelete(String id) { Files.delete(MainActivity.this, id); }
+        @JavascriptInterface
+        public boolean fileOpen(String id, String mime) {
+            File f = Files.fileFor(MainActivity.this, id);
+            return f != null && Files.open(MainActivity.this, f, mime);
+        }
+        @JavascriptInterface
+        public String attachLastRecording(String taskId) {
+            File src = Recorder.lastWav(MainActivity.this);
+            if (src == null || !src.exists() || src.length() < 2000) return "";
+            String name = "Voice memo " + new java.text.SimpleDateFormat("d MMM h.mm a", Locale.ENGLISH).format(new java.util.Date()) + ".wav";
+            return Files.attachFile(MainActivity.this, src, name, "audio/wav").toString();
+        }
+        // ----- 2.4: tablet ↔ laptop -----
+        @JavascriptInterface public String fileSaveIncoming(String name, String mime, String b64) { return Files.saveIncoming(MainActivity.this, name, mime, b64); }
+        @JavascriptInterface public boolean fileOpenPath(String path, String mime) { return Files.openPath(MainActivity.this, path, mime); }
+        @JavascriptInterface
+        public void pickSendFile() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.setType("*/*");
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                try { startActivityForResult(Intent.createChooser(i, "Send to laptop"), REQ_SEND); }
+                catch (Exception e) { js("App.toast('No file picker found')"); }
+            });
+        }
+        @JavascriptInterface
+        public void clipSetText(final String text) {
+            runOnUiThread(() -> {
+                try {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    android.content.ClipData cd = android.content.ClipData.newPlainText("Orbit", text);
+                    if (Build.VERSION.SDK_INT >= 33) { android.os.PersistableBundle b = new android.os.PersistableBundle(); b.putBoolean("android.content.extra.IS_REMOTE_DEVICE", true); cd.getDescription().setExtras(b); }
+                    cm.setPrimaryClip(cd);
+                } catch (Exception ignored) { }
+            });
+        }
+        @JavascriptInterface
+        public void clipSetImage(final String b64) {
+            net.execute(() -> {
+                try {
+                    File f = new File(getCacheDir(), "clip-image.png");
+                    try (FileOutputStream os = new FileOutputStream(f)) { os.write(Base64.decode(b64, Base64.DEFAULT)); }
+                    final Uri u = Files.shareUri(MainActivity.this, f);
+                    runOnUiThread(() -> {
+                        try {
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(android.content.ClipData.newUri(getContentResolver(), "Orbit image", u));
+                        } catch (Exception ignored) { }
+                    });
+                } catch (Exception ignored) { }
+            });
+        }
+        @JavascriptInterface
+        public void notifyLocal(String title, String text) {
+            if (!MainActivity.this.canNotify() || (hasWindowFocus() && !isQuick())) return;
+            try {
+                ReminderReceiver.ensureChannel(MainActivity.this);
+                Intent open = new Intent(MainActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                android.app.PendingIntent pi = android.app.PendingIntent.getActivity(MainActivity.this, 7301, open, android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+                android.app.Notification n = new android.app.Notification.Builder(MainActivity.this, ReminderReceiver.CHANNEL)
+                    .setSmallIcon(R.drawable.ic_notif).setContentTitle(title).setContentText(text).setAutoCancel(true).setContentIntent(pi).build();
+                ((android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(7301, n);
+            } catch (Exception ignored) { }
+        }
+        @JavascriptInterface public void setDevicePrefs(String json) { getSharedPreferences("devices", MODE_PRIVATE).edit().putString("prefs", json).apply(); }
+        @JavascriptInterface
+        public String pushPull() {
+            JSONArray out = new JSONArray();
+            File[] l = new File(getFilesDir(), "pushq").listFiles();
+            if (l == null) return "[]";
+            Arrays.sort(l);
+            for (File f : l) {
+                try (InputStream is = new FileInputStream(f)) {
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream(); Files.copy(is, bos);
+                    out.put(new JSONObject(bos.toString("UTF-8")));
+                } catch (Exception ignored) { }
+                f.delete();
+            }
+            return out.toString();
+        }
+        // ----- 2.4: WhatsApp notifications -----
+        @JavascriptInterface public boolean notifAccess() { return NotifListener.enabled(MainActivity.this); }
+        @JavascriptInterface public String notifChats() { return NotifListener.chats(MainActivity.this); }
+        @JavascriptInterface public void notifSetPrefs(String json) { NotifListener.setPrefs(MainActivity.this, json); }
+        @JavascriptInterface public String notifPull() { return NotifListener.pull(MainActivity.this); }
+        @JavascriptInterface public void notifOpenSettings() { openSettingsIntent(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); }
 
         // ----- quick popup -----
         @JavascriptInterface public boolean isQuick() { return MainActivity.this.isQuick(); }

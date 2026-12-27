@@ -99,6 +99,7 @@ function pttSetup() {
   let hook;
   try { hook = require('uiohook-napi'); } catch (e) { console.log('Right Ctrl push-to-talk not available:', e.message); return; }
   const { uIOhook, UiohookKey } = hook;
+  uio = hook;
   const RCTRL = UiohookKey.CtrlRight;
   uIOhook.on('keydown', (e) => {
     if (e.keycode === RCTRL) {
@@ -122,6 +123,97 @@ function pttSetup() {
   });
   try { uIOhook.start(); } catch (e) { console.log('key hook failed', e.message); }
   app.on('will-quit', () => { try { uIOhook.stop(); } catch (e) { } });
+}
+
+// ---------- 2.4: tablet ↔ laptop ----------
+let uio = null;   // uiohook-napi, also used to type and press shortcuts sent from the tablet
+const ATTACH = path.join(DATA_DIR, 'attach');
+const DL = () => { const d = path.join(app.getPath('downloads'), 'Orbit'); fs.mkdirSync(d, { recursive: true }); return d; };
+const MAX_SEND = 14 * 1024 * 1024;
+let devPrefs = { clipOn: true, shotsToTablet: true };
+let clipLast = { text: null, img: null }, clipIgnore = '', clipTimer = null;
+const hashOf = (b) => crypto.createHash('sha1').update(b).digest('hex');
+function safeName(n) { n = String(n || 'file').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim() || 'file'; return n.length > 120 ? n.slice(-120) : n; }
+function uniquePath(dir, name) {
+  let p = path.join(dir, name), i = 1;
+  const ext = path.extname(name), base = name.slice(0, name.length - ext.length);
+  while (fs.existsSync(p)) p = path.join(dir, base + ' (' + (i++) + ')' + ext);
+  return p;
+}
+function mimeOf(name) {
+  const e = path.extname(name).toLowerCase().slice(1);
+  return ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv', wav: 'audio/wav', mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'video/mp4', zip: 'application/zip',
+    doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' })[e] || 'application/octet-stream';
+}
+function attachFile(id) {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id || '')) return null;
+  try { const d = path.join(ATTACH, id), l = fs.readdirSync(d); return l.length ? path.join(d, l[0]) : null; } catch (e) { return null; }
+}
+function attachCopy(src, name) {
+  const id = 'f' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+  const d = path.join(ATTACH, id); fs.mkdirSync(d, { recursive: true });
+  const dst = path.join(d, safeName(name || path.basename(src)));
+  fs.copyFileSync(src, dst);
+  return { id, name: path.basename(dst), mime: mimeOf(dst), size: fs.statSync(dst).size };
+}
+// Watch the clipboard: history, shared clipboard and screenshots for the tablet.
+// What is already on the clipboard when Orbit starts is not counted as new.
+function clipTick() {
+  if (!pageReady || devPrefs.clipOn === false) return;
+  try {
+    if (clipboard.has && clipboard.has('ExcludeClipboardContentFromMonitorProcessing')) return;   // password managers ask not to be watched
+    const formats = clipboard.availableFormats();
+    if (formats.some((f) => f.indexOf('image') === 0)) {
+      const img = clipboard.readImage();
+      if (img && !img.isEmpty()) {
+        const sz = img.getSize(), h = hashOf(img.resize({ width: 48 }).toBitmap());
+        if (h === clipLast.img) return;
+        const first = clipLast.img === null && clipLast.text === null;
+        clipLast.img = h; clipLast.text = clipboard.readText() || '';
+        if (first || h === clipIgnore) return;
+        const k = Math.min(1, 1600 / Math.max(sz.width, sz.height));
+        const small = k < 1 ? img.resize({ width: Math.round(sz.width * k), quality: 'good' }) : img;
+        const hist = small.resize({ width: Math.min(640, small.getSize().width) }).toJPEG(78).toString('base64');
+        send('onClip', JSON.stringify({ img: hist, mime: 'image/jpeg' }));
+        if (devPrefs.shotsToTablet !== false) send('onShot', JSON.stringify({ b64: small.toPNG().toString('base64'), mime: 'image/png', w: sz.width, h: sz.height }));
+        return;
+      }
+    }
+    const t = clipboard.readText() || '';
+    if (t === clipLast.text) return;
+    const first = clipLast.text === null && clipLast.img === null;
+    clipLast.text = t; if (clipLast.img === null) clipLast.img = '';
+    if (first || !t.trim() || hashOf(t) === clipIgnore || t.length > 20000) return;
+    send('onClip', JSON.stringify({ text: t }));
+  } catch (e) { }
+}
+function clipStart() { if (!clipTimer) clipTimer = setInterval(clipTick, 1000); }
+function setClipText(t) { t = String(t); clipIgnore = hashOf(t); clipLast.text = t; clipboard.writeText(t); }
+function setClipImage(b64) {
+  const img = nativeImage.createFromBuffer(Buffer.from(b64, 'base64'));
+  if (img.isEmpty()) return false;
+  clipLast.img = clipIgnore = hashOf(img.resize({ width: 48 }).toBitmap());
+  clipboard.writeImage(img);
+  return true;
+}
+const COMBOS = { copy: ['C', 'Ctrl'], paste: ['V', 'Ctrl'], undo: ['Z', 'Ctrl'], redo: ['Y', 'Ctrl'], selectall: ['A', 'Ctrl'], snip: ['S', 'Meta', 'Shift'], alttab: ['Tab', 'Alt'],
+  enter: ['Enter'], backspace: ['Backspace', 'Ctrl'], newtab: ['T', 'Ctrl'], closetab: ['W', 'Ctrl'], save: ['S', 'Ctrl'], find: ['F', 'Ctrl'], escape: ['Escape'], tab: ['Tab'] };
+function pressCombo(name) {
+  if (!uio) return false;
+  const c = COMBOS[name]; if (!c) return false;
+  const K = uio.UiohookKey;
+  try { uio.uIOhook.keyTap(K[c[0]], c.slice(1).map((m) => K[m])); return true; } catch (e) { return false; }
+}
+// Types by pasting (works for any language), then puts back what was on the clipboard
+function typeText(text) {
+  if (!uio) return false;
+  const before = clipboard.readText();
+  setClipText(text);
+  setTimeout(() => {
+    pressCombo('paste');
+    setTimeout(() => { try { if (before) setClipText(before); } catch (e) { } }, 800);
+  }, 60);
+  return true;
 }
 
 function quickFromClipboard() {
@@ -461,6 +553,22 @@ const sync = {
   canNotify: () => Notification.isSupported(), exactAlarmsAllowed: () => true,
   testReminder: () => { setTimeout(() => notify('Test reminder', 'This is how Orbit reminders look on Windows.'), 10000); return 'ok'; },
   getClipboard: () => clipboard.readText() || '',
+  // 2.4: files, clipboard and typing
+  fileStatus: (ids) => { const o = {}; try { JSON.parse(ids).forEach((id) => { o[id] = !!attachFile(id); }); } catch (e) { } return JSON.stringify(o); },
+  fileRead: (id) => { const f = attachFile(id); try { return f && fs.statSync(f).size <= MAX_SEND ? fs.readFileSync(f).toString('base64') : ''; } catch (e) { return ''; } },
+  fileWrite: (id, name, mime, b64) => { if (!/^[A-Za-z0-9_-]{1,64}$/.test(id || '')) return false; try { const d = path.join(ATTACH, id); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, safeName(name)), Buffer.from(b64, 'base64')); return true; } catch (e) { return false; } },
+  fileDelete: (id) => { const f = attachFile(id); if (f) { try { fs.unlinkSync(f); fs.rmdirSync(path.dirname(f)); } catch (e) { } } return true; },
+  fileOpen: (id) => { const f = attachFile(id); if (f) shell.openPath(f); return !!f; },
+  attachLastRecording: () => { try { if (!fs.existsSync(LAST_WAV) || fs.statSync(LAST_WAV).size < 2000) return ''; const d = new Date(); return JSON.stringify([attachCopy(LAST_WAV, 'Voice memo ' + d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).replace(/[,:]/g, '.') + '.wav')]); } catch (e) { return ''; } },
+  fileSaveIncoming: (name, mime, b64) => { try { const p = uniquePath(DL(), safeName(name)); fs.writeFileSync(p, Buffer.from(b64, 'base64')); return p; } catch (e) { return ''; } },
+  fileOpenPath: (p) => { if (p && fs.existsSync(p)) { shell.openPath(p); return true; } return false; },
+  clipSetText: (t) => { setClipText(t); return true; },
+  clipSetImage: (b64) => setClipImage(b64),
+  typeText: (t) => typeText(t),
+  keyCombo: (c) => pressCombo(c),
+  notifyLocal: (title, text) => { if (win && win.isFocused()) return true; notify(title, text); return true; },
+  setDevicePrefs: (j) => { try { devPrefs = Object.assign(devPrefs, JSON.parse(j)); } catch (e) { } return true; },
+  pushPull: () => '[]',
   lastBackup: () => prefs().lastBackup || '',
   backupNow: () => backupNow(),
   version: () => app.getVersion() + ' (Windows)',
@@ -553,6 +661,20 @@ ipcMain.on('fire', (e, name, args) => {
       try { send('onImport', fs.readFileSync(r.filePaths[0], 'utf8')); } catch (err) { }
     });
   } else if (name === 'openAppSettings') shell.openExternal('ms-settings:notifications');
+  else if (name === 'attachFiles') {
+    const [taskId, kind] = a;
+    dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: kind === 'image' ? [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }] : [] }).then((r) => {
+      if (r.canceled || !r.filePaths.length) return;
+      const out = []; r.filePaths.forEach((p) => { try { out.push(attachCopy(p)); } catch (e) { } });
+      send('onFileAttached', taskId, JSON.stringify(out));
+    });
+  } else if (name === 'pickSendFile') {
+    dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] }).then((r) => {
+      if (r.canceled || !r.filePaths.length) return;
+      const out = r.filePaths.map((p) => { try { const st = fs.statSync(p); if (st.size > MAX_SEND) return { name: path.basename(p), tooBig: true }; return { name: path.basename(p), mime: mimeOf(p), b64: fs.readFileSync(p).toString('base64') }; } catch (e) { return null; } }).filter(Boolean);
+      send('onSendPicked', JSON.stringify(out));
+    });
+  }
 });
 
 // ---------- start ----------
@@ -568,6 +690,7 @@ app.whenReady().then(() => {
   globalShortcut.register('Control+Shift+Space', () => { if (quick && quick.isVisible() && quick.isFocused()) quick.hide(); else showQuick({ type: true }); });
   globalShortcut.register('Control+Shift+V', quickFromClipboard);
   pttSetup();
+  clipStart();
   globalShortcut.register('Control+Shift+O', () => { if (win.isVisible() && win.isFocused()) win.hide(); else show(); });
   nativeTheme.on('updated', () => send('onSystemTheme'));
   powerMonitor.on('resume', () => { schedule(); send('onResume'); });

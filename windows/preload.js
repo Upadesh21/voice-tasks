@@ -118,6 +118,13 @@ window.Android = {
   vibrate: () => { }, lastBackup: () => sync('lastBackup'), backupNow: () => sync('backupNow'), version: () => sync('version'),
   getClipboard: () => sync('getClipboard'), focusStart: fire('focusStart'), focusStop: fire('focusStop'),
   syncInfo: () => sync('syncInfo'), syncSetPeers: (j) => { sync('syncSetPeers', j); }, syncPairBegin: (p) => { sync('syncPairBegin', p); }, syncPairEnd: () => { sync('syncPairEnd'); },
-  syncReply: (rid, j) => { sync('syncReply', rid, j); }, syncDiscover: call('syncDiscover'), syncPair: call('syncPair'), syncRequest: call('syncRequest')
+  syncReply: (rid, j) => { sync('syncReply', rid, j); }, syncDiscover: call('syncDiscover'), syncPair: call('syncPair'), syncRequest: call('syncRequest'),
+  fileStatus: (j) => sync('fileStatus', j), fileRead: (id) => sync('fileRead', id), fileWrite: (id, n, m, b) => sync('fileWrite', id, n, m, b),
+  fileDelete: (id) => { sync('fileDelete', id); }, fileOpen: (id) => sync('fileOpen', id), attachLastRecording: (id) => sync('attachLastRecording', id),
+  attachFiles: fire('attachFiles'), pickSendFile: fire('pickSendFile'),
+  fileSaveIncoming: (n, m, b) => sync('fileSaveIncoming', n, m, b), fileOpenPath: (p) => sync('fileOpenPath', p),
+  clipSetText: (t) => { sync('clipSetText', t); }, clipSetImage: (b) => sync('clipSetImage', b),
+  typeText: (t) => sync('typeText', t), keyCombo: (c) => sync('keyCombo', c),
+  notifyLocal: (a, b) => { sync('notifyLocal', a, b); }, setDevicePrefs: (j) => { sync('setDevicePrefs', j); }, pushPull: () => sync('pushPull')
 };
 window.addEventListener('online', () => app('onResume'));

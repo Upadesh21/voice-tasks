@@ -14,6 +14,8 @@
     <string name="shortcut_money_long">Search everything</string>
     <string name="today_widget_desc">Next task, today\'s progress, and quick add</string>
     <string name="quick_label">Add to Orbit</string>
+    <string name="process_label">Add to Orbit</string>
+    <string name="notif_label">Orbit · WhatsApp requests</string>
     <string name="shortcut_shot">Screenshot to tasks</string>
     <string name="shortcut_shot_long">Turn a screenshot into tasks</string>
     <string name="shortcut_type">Type a task</string>

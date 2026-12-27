@@ -382,7 +382,8 @@
         if (!pages.length) { O.toast('Write something first'); return; }
         close();
         O.haptic('success');
-        if (st.mode === 'tasks') inkToTasks(pages); else inkToNote(pages, opts.appendTo);
+        if (opts.onRead) { var imgs = toImage(pages); if (!imgs.length) return; if (!canRead()) { O.toast('Reading handwriting needs the internet and an AI key'); return; } O.toast('Reading your handwriting…'); transcribe(imgs).then(function (r) { if (r.ok) opts.onRead(r.text, pages); else O.toast('Couldn\'t read it: ' + O.friendlyError(r.kind).toLowerCase()); }); }
+        else if (st.mode === 'tasks') inkToTasks(pages); else inkToNote(pages, opts.appendTo);
         if (opts.onDone) opts.onDone();
       }
     });

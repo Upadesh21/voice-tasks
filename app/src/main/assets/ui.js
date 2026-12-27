@@ -43,7 +43,7 @@
       O.ui.view === 'dictionary' ? O.renderDictionary() : O.ui.view === 'settings' ? O.renderSettings() : O.renderToday();
     var head = O.ui.narrow || (O.ui.view === 'home' && !O.ui.area) ? '' : '<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:' + (O.ui.view === 'today' && !O.ui.area ? '-34px' : '14px') + '">' +
       (O.weatherChip ? O.weatherChip(false) : '') + '<button class="searchbtn" data-act="focus" title="Start a focus session">' + I.focus + 'Focus</button><button class="searchbtn" data-act="search">' + I.search + 'Search<span class="kbd">Ctrl K</span></button>' + syncChip() + '</div>';
-    page.className = 'page' + (['summary', 'settings', 'dictionary', 'notes', 'home', 'people', 'habits', 'weekly', 'checklists', 'meeting', 'client'].indexOf(O.ui.view) >= 0 && !O.ui.area ? ' wide' : '') + (O.ui.view === 'home' && !O.ui.area ? ' homepage' : '') + (key !== lastView ? ' enter' : '');
+    page.className = 'page' + (['summary', 'settings', 'dictionary', 'notes', 'home', 'people', 'habits', 'weekly', 'checklists', 'meeting', 'client', 'devices', 'keyboard', 'scratch', 'waReview'].indexOf(O.ui.view) >= 0 && !O.ui.area ? ' wide' : '') + (O.ui.view === 'home' && !O.ui.area ? ' homepage' : '') + (key !== lastView ? ' enter' : '');
     page.innerHTML = head + v;
     var pillHost = $('#focuspillhost');
     if (!pillHost) { pillHost = document.createElement('div'); pillHost.id = 'focuspillhost'; $('#capture').insertBefore(pillHost, $('#capture').firstChild); }
@@ -218,6 +218,7 @@
       '<div class="field"><label for="dt-notes">Description</label><textarea class="inp" id="dt-notes" placeholder="Details, links, who asked…">' + esc(t.notes || '') + '</textarea></div>' +
       (t.original && t.original !== t.title ? '<div class="field"><div class="flabel">' + (t.source === 'share' ? 'Original message' : 'What you said') + '</div><div class="shared" style="font-size:13px">' + esc(t.original) + '</div></div>' : '') +
       (t.noteId && O.note(t.noteId) ? '<div class="field"><button class="chip" data-opennote="' + esc(t.noteId) + '">🔗 From note “' + esc(trim(O.note(t.noteId).title, 40)) + '”</button></div>' : '') +
+      (O.taskSheetExtra ? O.taskSheetExtra(t) : '') +
       '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:18px"><button class="btn danger" data-del>' + I.trash + ' Delete</button><span style="display:flex;gap:8px">' + (t.done ? '' : '<button class="btn line" data-focus>' + I.focus + ' Focus</button>') + '<button class="btn line" data-toggle>' + (t.done ? 'Mark not done' : 'Mark done') + '</button></span></div>';
     var sc = O.sheet(html);
     var st = { company: t.company, department: t.department, priority: t.priority };
@@ -227,6 +228,7 @@
     sc.addEventListener('click', function (e) {
       var b = e.target.closest('button');
       if (!b) return;
+      if (b.hasAttribute('data-tx') && O.taskSheetClick) { O.taskSheetClick(b.getAttribute('data-tx'), t, b, sc); return; }
       if (b.hasAttribute('data-close')) return O.closeSheet();
       if (b.hasAttribute('data-pick-area')) {
         st.company = b.getAttribute('data-pick-area') || null;
@@ -772,8 +774,8 @@
     V = { mode: mode || 'task', started: 0, text: '', levels: [], stopping: false };
     var el = document.createElement('div');
     el.className = 'voice';
-    el.innerHTML = '<div class="vp" role="dialog" aria-label="Listening"><div class="vtop"><span class="rec"><i></i><span id="v-time">Starting…</span></span><span>' + (V.mode === 'dump' ? 'Brain dump · talk freely' : V.mode === 'note' ? 'New note · talk freely' : V.mode === 'append' ? 'Adding to your note' : V.mode === 'journal' ? 'Journal · talk freely' : (s.groqKey ? 'Groq Whisper · live' : 'Gemini')) + '</span></div>' +
-      '<div class="words" id="v-words"><span class="soft">' + (V.mode === 'dump' ? 'Say everything on your mind. Orbit will split it into tasks.' : V.mode === 'note' ? 'Say your idea. Orbit gives it a title and keeps your words.' : V.mode === 'append' ? 'Say what to add.' : V.mode === 'journal' ? 'How was your day? What\'s on your mind?' : 'Listening… say a task, or several.') + '</span></div>' +
+    el.innerHTML = '<div class="vp" role="dialog" aria-label="Listening"><div class="vtop"><span class="rec"><i></i><span id="v-time">Starting…</span></span><span>' + (V.mode === 'dump' ? 'Brain dump · talk freely' : V.mode === 'note' ? 'New note · talk freely' : V.mode === 'append' ? 'Adding to your note' : V.mode === 'journal' ? 'Journal · talk freely' : V.mode === 'memo' ? 'Voice memo for the task' : V.mode === 'kbd' ? 'Typing on the laptop' : (s.groqKey ? 'Groq Whisper · live' : 'Gemini')) + '</span></div>' +
+      '<div class="words" id="v-words"><span class="soft">' + (V.mode === 'dump' ? 'Say everything on your mind. Orbit will split it into tasks.' : V.mode === 'note' ? 'Say your idea. Orbit gives it a title and keeps your words.' : V.mode === 'append' ? 'Say what to add.' : V.mode === 'journal' ? 'How was your day? What\'s on your mind?' : V.mode === 'memo' ? 'Record your memo. It stays attached to the task.' : V.mode === 'kbd' ? 'Say what to type. Nepali and English mixed is fine.' : 'Listening… say a task, or several.') + '</span></div>' +
       '<div class="note" id="v-note">Take your time. Pause as long as you like.</div>' +
       '<div class="vviz" id="v-viz"><canvas id="v-canvas" aria-hidden="true"></canvas><div class="vorb" aria-hidden="true"><i class="vrip"></i><i class="vrip r2"></i><i class="vring"></i><span class="vcore" id="v-core"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span></div></div>' +
       '<div class="vbtns"><button class="cancel" id="v-cancel">Cancel</button><button class="done" id="v-done">' + svgCheck() + 'Done</button></div></div>';
@@ -879,9 +881,9 @@
     if (!O.S().apiKey) { O.toast(error === 'nokey' ? 'Voice needs a Groq or Gemini key' : 'Groq: ' + error, { ms: 4000 }); return; }
     O.ui.aiNote = 'Groq ' + (error === 'nokey' ? 'isn\'t set up' : 'didn\'t answer') + ', so Gemini is listening to your recording…';
     O.render();
-    O.audioToTasks('last', mode === 'note' || mode === 'append' || mode === 'journal' ? 'dump' : mode).then(function (res) {
+    O.audioToTasks('last', mode === 'note' || mode === 'append' || mode === 'journal' || mode === 'memo' || mode === 'kbd' ? 'dump' : mode).then(function (res) {
       O.ui.aiNote = '';
-      if ((mode === 'note' || mode === 'append' || mode === 'journal') && res.ok && res.transcript) { if (mode === 'journal') O.journalAppend(res.transcript); else if (mode === 'append') O.voiceAppend(res.transcript); else O.createNote(res.transcript, 'voice', { seconds: seconds }); return; }
+      if ((mode === 'note' || mode === 'append' || mode === 'journal' || mode === 'memo' || mode === 'kbd') && res.ok && res.transcript) { if (mode === 'kbd') O.kbdText(res.transcript); else if (mode === 'memo') O.voiceMemo(res.transcript); else if (mode === 'journal') O.journalAppend(res.transcript); else if (mode === 'append') O.voiceAppend(res.transcript); else O.createNote(res.transcript, 'voice', { seconds: seconds }); return; }
       if (!res.ok) {
         if (res.kind === 'offline') return queueRecording();
         queueRecording(true);
@@ -895,6 +897,8 @@
     if (mode === 'note') return O.createNote(text, 'voice', { seconds: seconds });
     if (mode === 'append') return O.voiceAppend(text);
     if (mode === 'journal') return O.journalAppend(text);
+    if (mode === 'memo') return O.voiceMemo(text);
+    if (mode === 'kbd') return O.kbdText(text);
     if (mode === 'dump' || seconds > 75) return O.submitText(text, 'voice', { mode: 'dump', seconds: seconds });
     O.submitText(text, 'voice');
   }

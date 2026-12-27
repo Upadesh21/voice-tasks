@@ -39,7 +39,7 @@
   // ---- payload & merge ----
   O.syncPayload = function (withKeys) {
     var s = O.S(), me = info();
-    var p = { v: 1, id: me.id, name: me.name, ips: me.ips || [], at: Date.now(), tasks: O.data.tasks, notes: O.data.notes || [], focus: O.data.focus || [], summaries: O.data.summaries || {}, habits: O.data.habits || [], checklists: O.data.checklists || [], runs: O.data.runs || [], journal: O.data.journal || {}, weekly: O.data.weekly || {},
+    var p = { v: 1, id: me.id, name: me.name, ips: me.ips || [], at: Date.now(), tasks: O.data.tasks, notes: O.data.notes || [], focus: O.data.focus || [], summaries: O.data.summaries || {}, habits: O.data.habits || [], checklists: O.data.checklists || [], runs: O.data.runs || [], journal: O.data.journal || {}, weekly: O.data.weekly || {}, scratch: O.data.scratch || null,
       settings: subset(s), settingsAt: s.settingsAt || 0 };
     if (withKeys && (s.apiKey || s.groqKey || s.cerebrasKey || s.mistralKey)) p.keys = { apiKey: s.apiKey || '', groqKey: s.groqKey || '', cerebrasKey: s.cerebrasKey || '', mistralKey: s.mistralKey || '', at: s.keysAt || 0 };
     return p;
@@ -65,6 +65,7 @@
       d.focus = d.focus || [];
       var fids = {}; d.focus.forEach(function (f) { fids[f.id] = 1; });
       (p.focus || []).forEach(function (f) { if (f && f.id && !fids[f.id]) { d.focus.push(f); changed++; } });
+      if (p.scratch && (!d.scratch || (p.scratch.updated || 0) > (d.scratch.updated || 0))) { d.scratch = p.scratch; changed++; }
       d.habits = d.habits || []; changed += mergeList(d.habits, p.habits);
       d.checklists = d.checklists || []; changed += mergeList(d.checklists, p.checklists);
       d.runs = d.runs || []; changed += mergeList(d.runs, p.runs);
@@ -109,7 +110,8 @@
         closePairHost(msg.name);
       } else if (kind === 'sync') {
         var p = peers().filter(function (x) { return x.id === peerId; })[0];
-        if (p) {
+        if (p && msg.push && O.onPush) { reply = { reply: O.onPush(msg.push, p) }; p.last = Date.now(); }
+        else if (p) {
           var n = O.mergeRemote(msg);
           p.last = Date.now(); p.name = msg.name || p.name; if (msg.ips && msg.ips[0]) p.host = msg.ips[0];
           merging = true; origSave.call(O); merging = false;
