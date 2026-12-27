@@ -67,6 +67,7 @@ public final class Store {
     static void afterChange(Context c, String old, String json) {
         try { Alarms.sync(c, old, json); } catch (Exception ignored) { }
         try { Summary.schedule(c); } catch (Exception ignored) { }
+        try { TodayWidget.refresh(c); } catch (Exception ignored) { }
         try { Backup.maybeDaily(c, json); } catch (Exception ignored) { }
     }
 

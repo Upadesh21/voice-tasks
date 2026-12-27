@@ -42,14 +42,14 @@ jobs:
           git push -f origin build-logs
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk "Orbit-2.1.${{ github.run_number }}.apk"
+        run: cp app/build/outputs/apk/release/app-release.apk "Orbit-2.2.${{ github.run_number }}.apk"
 
       - name: Publish release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.${{ github.run_number }}
-          name: Orbit 2.1.${{ github.run_number }}
+          tag_name: v2.2.${{ github.run_number }}
+          name: Orbit 2.2.${{ github.run_number }}
           body: |
             Android: download the .apk on your phone or tablet, open it, and tap Install. It installs over older versions and keeps your tasks.
             Windows 10/11: download Orbit-Setup-….exe (installs) or Orbit-Portable-….exe (no install). Windows may say "Windows protected your PC": click More info → Run anyway.
@@ -69,7 +69,7 @@ jobs:
         shell: bash
         working-directory: windows
         run: |
-          npm version "2.1.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+          npm version "2.2.${{ github.run_number }}" --no-git-tag-version --allow-same-version
           npm install --no-audit --no-fund
           npm run dist
           ls dist
@@ -81,5 +81,5 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.${{ github.run_number }}
+          tag_name: v2.2.${{ github.run_number }}
           files: windows/dist/*.exe

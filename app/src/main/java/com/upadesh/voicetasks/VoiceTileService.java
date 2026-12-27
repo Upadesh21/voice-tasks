@@ -21,9 +21,9 @@ public class VoiceTileService extends TileService {
     @Override
     @SuppressWarnings("deprecation")
     public void onClick() {
-        Intent i = new Intent(this, MainActivity.class);
+        Intent i = new Intent(this, QuickActivity.class);
         i.setAction(MainActivity.ACTION_VOICE);
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         if (Build.VERSION.SDK_INT >= 34) {
             PendingIntent pi = PendingIntent.getActivity(this, 301, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             startActivityAndCollapse(pi);

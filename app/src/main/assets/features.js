@@ -689,7 +689,7 @@
       if (!text) { O.toast(error && error !== 'nokey' ? error : 'Didn\'t catch anything in the meeting', { ms: 4000 }); return; }
       summarise(title, area, text, seconds);
     };
-    try { A().voiceStart(O.S().groqKey, O.speechHint(), O.speechLang(), 5400); }
+    try { if (typeof A().voiceStartLong === 'function') A().voiceStartLong(O.S().groqKey, O.speechHint(), O.speechLang(), 5400); else A().voiceStart(O.S().groqKey, O.speechHint(), O.speechLang(), 5400); }
     catch (e) { close(); O.toast('Couldn\'t start the microphone'); }
   }
   function summarise(title, area, transcript, seconds) {
@@ -766,4 +766,92 @@
   // journal by voice
   var prevAppend = O.voiceAppend;
   O.voiceJournal = function (text) { O.journalAppend(text); };
+})();
+
+/* ================= quick capture popup (Android share/tile/widget, Windows Ctrl+Shift+Space) ================= */
+(function () {
+  'use strict';
+  var O = window.O, I = O.I, esc = O.esc, App = window.App;
+  var A = function () { return window.Android; };
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  if (location.hash !== '#quick') return;
+  document.documentElement.classList.add('quick');
+  try { if (window.Android && Android.platform && Android.platform() === 'windows') document.documentElement.classList.add('win'); } catch (e) { }
+  var inflight = 0, acted = false, idleSince = 0, card = null, closing = false;
+  var ask = O.ask;
+  O.ask = function () { inflight++; return ask.apply(O, arguments).then(function (r) { inflight--; return r; }, function (e) { inflight--; throw e; }); };
+  var askV = O.askVision;
+  O.askVision = function () { inflight++; return askV.apply(O, arguments).then(function (r) { inflight--; return r; }); };
+  var add = O.addTasks;
+  O.addTasks = function () { acted = true; return add.apply(O, arguments); };
+  var addN = O.addNote;
+  O.addNote = function () { acted = true; return addN.apply(O, arguments); };
+  function finish() {
+    if (closing) return; closing = true;
+    if (O.flush) try { O.flush(); } catch (e) { }
+    document.documentElement.classList.add('quickbye');
+    setTimeout(function () { try { A().finishQuick(); } catch (e) { } closing = false; document.documentElement.classList.remove('quickbye'); reset(); }, 220);
+  }
+  O.finishQuick = finish;
+  function busyUi() { return !!($('.scrim') || $('.voice') || $('.meetscreen') || O.mtg); }
+  function reset() { acted = false; if (card) { card.remove(); card = null; } showCard(); }
+  function showCard(state) {
+    if (card) card.remove();
+    card = document.createElement('div');
+    card.className = 'quickwrap';
+    card.innerHTML = '<div class="quickcard" role="dialog" aria-label="Add to Orbit"><div class="qhead">' + O.logo(22) + '<b>Add to Orbit</b><span class="grow"></span><button class="iconbtn" data-q="close" aria-label="Close">' + I.close + '</button></div>' +
+      (state && state.loading ? '<div class="banner violet shim" style="margin:6px 0 0">' + I.img + '<span class="grow">Reading ' + state.loading + ' screenshot' + (state.loading > 1 ? 's' : '') + '…</span></div>' :
+      '<div class="qbar"><textarea id="qtext" rows="1" placeholder="Type or paste a task"></textarea><button class="qbtn" data-q="shot" aria-label="Screenshot to tasks">' + I.cam + '</button><button class="mic qmic" data-q="mic" aria-label="Speak"><i class="ripple"></i><i class="ripple r2"></i>' + I.mic + '</button></div>' +
+      '<div class="qhint">Enter to add · several lines become several tasks · ' + (A() && A().platform && A().platform() === 'windows' ? 'Ctrl+Shift+V reads a copied screenshot' : 'Share a screenshot here to read it') + '</div>') + '</div>';
+    document.body.appendChild(card);
+    var ta = $('#qtext', card);
+    if (ta) {
+      setTimeout(function () { ta.focus(); }, 80);
+      ta.addEventListener('input', function () { ta.style.height = 'auto'; ta.style.height = Math.min(160, ta.scrollHeight) + 'px'; });
+      ta.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
+        if (e.key === 'Escape') finish();
+      });
+    }
+    card.addEventListener('click', function (e) {
+      if (e.target === card) return finish();
+      var b = e.target.closest('[data-q]'); if (!b) return;
+      var q = b.getAttribute('data-q');
+      if (q === 'close') finish();
+      if (q === 'mic') { hide(); O.startVoice('task'); }
+      if (q === 'shot') { O.pickImages(); }
+    });
+  }
+  function hide() { if (card) { card.remove(); card = null; } }
+  function submit() {
+    var ta = $('#qtext'); if (!ta) return;
+    var t = ta.value.trim(); if (!t) return;
+    hide();
+    var lines = t.split(/\n+/).filter(function (x) { return x.trim(); });
+    O.submitText(t, lines.length > 2 || t.length > 220 ? 'share' : 'type');
+  }
+  App.onImagesLoading = function (n) { showCard({ loading: n }); };
+  App.onImagesCancelled = function () { if (!acted) showCard(); };
+  var prevImages = App.onImages;
+  App.onImages = function (list) { hide(); prevImages(list); };
+  var prevIntent = App.onIntent;
+  App.onIntent = function (p) {
+    if (!p) return;
+    if (p.images) { hide(); App.onImages(p.images); return; }
+    if (p.imagesLoading) { showCard({ loading: p.imagesLoading }); return; }
+    if (p.shot) { O.pickImages(); return; }
+    if (p.type) { showCard(); return; }
+    if (p.voice || p.dump || p.shared) hide();
+    prevIntent(p);
+  };
+  App.back = function () { if ($('.scrim')) { O.closeSheet(); return true; } finish(); return true; };
+  // close by itself once the work is done (task saved and AI finished), or when the user backed out of everything
+  setInterval(function () {
+    if (closing) return;
+    if (busyUi() || inflight > 0) { idleSince = 0; if (card && ($('.scrim') || $('.voice'))) hide(); return; }
+    if (!idleSince) idleSince = Date.now();
+    if (acted && Date.now() - idleSince > 900) { finish(); return; }
+    if (!acted && !card && Date.now() - idleSince > 300) showCard();
+  }, 250);
+  setTimeout(function () { if (!busyUi()) showCard(); }, 60);
 })();

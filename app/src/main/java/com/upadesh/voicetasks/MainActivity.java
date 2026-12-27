@@ -25,6 +25,12 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.common.api.Scope;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -46,7 +52,14 @@ public class MainActivity extends Activity implements Recorder.Listener {
     public static final String ACTION_DUMP = "com.upadesh.voicetasks.DUMP";
     public static final String ACTION_SEARCH = "com.upadesh.voicetasks.SEARCH";
     public static final String ACTION_SUMMARY = "com.upadesh.voicetasks.SUMMARY";
-    private static final int REQ_EXPORT = 12, REQ_IMPORT = 13, REQ_NOTIFY = 14, REQ_MIC = 15;
+    public static final String ACTION_TYPE = "com.upadesh.voicetasks.TYPE";
+    public static final String ACTION_SHOT = "com.upadesh.voicetasks.SHOT";
+    private static final int REQ_EXPORT = 12, REQ_IMPORT = 13, REQ_NOTIFY = 14, REQ_MIC = 15, REQ_IMAGES = 16, REQ_GAUTH = 17;
+    static final String SHA1 = "25:9C:F4:A8:F9:B1:0B:40:2C:13:EF:6C:34:EC:B5:D2:84:72:99:A8";
+    private String gauthReq = null;
+
+    /** The quick-capture popup runs the same page in "#quick" mode over other apps. */
+    boolean isQuick() { return this instanceof QuickActivity; }
 
     private static WeakReference<MainActivity> current = new WeakReference<>(null);
     private final ExecutorService net = Executors.newCachedThreadPool();
@@ -97,7 +110,7 @@ public class MainActivity extends Activity implements Recorder.Listener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        current = new WeakReference<>(this);
+        if (!isQuick()) current = new WeakReference<>(this);
         ReminderReceiver.ensureChannel(this);
         recorder = new Recorder(this, this);
 
@@ -122,9 +135,9 @@ public class MainActivity extends Activity implements Recorder.Listener {
             }
         });
         setContentView(web);
-        applyBars(isSystemDark());
+        if (isQuick()) web.setBackgroundColor(0x00000000); else applyBars(isSystemDark());
         handleIntent(getIntent());
-        web.loadUrl("file:///android_asset/index.html");
+        web.loadUrl("file:///android_asset/index.html" + (isQuick() ? "#quick" : ""));
     }
 
     @Override
@@ -138,9 +151,11 @@ public class MainActivity extends Activity implements Recorder.Listener {
     @Override
     protected void onResume() {
         super.onResume();
-        current = new WeakReference<>(this);
-        if (sync == null) sync = new Sync(this, syncHost);
-        net.execute(() -> sync.start());
+        if (!isQuick()) {
+            current = new WeakReference<>(this);
+            if (sync == null) sync = new Sync(this, syncHost);
+            net.execute(() -> sync.start());
+        }
         if (pageReady) js("window.App && App.onResume()");
     }
 
@@ -178,7 +193,16 @@ public class MainActivity extends Activity implements Recorder.Listener {
         if (i == null) return;
         String action = i.getAction();
         try {
-            if (Intent.ACTION_SEND.equals(action)) {
+            String type = i.getType();
+            if ((Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action)) && type != null && type.startsWith("image/")) {
+                final java.util.List<Uri> uris = new java.util.ArrayList<>();
+                if (Intent.ACTION_SEND.equals(action)) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) uris.add(u); }
+                else { java.util.ArrayList<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (l != null) uris.addAll(l); }
+                if (!uris.isEmpty()) {
+                    pending.put("imagesLoading", uris.size());
+                    net.execute(() -> deliverImages(Images.toJson(this, uris)));
+                }
+            } else if (Intent.ACTION_SEND.equals(action)) {
                 CharSequence text = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
                 CharSequence subject = i.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
                 if (text != null && text.length() > 0) pending.put("shared", (subject != null && subject.length() > 0 ? subject + "\n" : "") + text);
@@ -186,6 +210,8 @@ public class MainActivity extends Activity implements Recorder.Listener {
             else if (ACTION_DUMP.equals(action)) pending.put("dump", true);
             else if (ACTION_SEARCH.equals(action)) pending.put("search", true);
             else if (ACTION_SUMMARY.equals(action)) pending.put("summary", true);
+            else if (ACTION_TYPE.equals(action)) pending.put("type", true);
+            else if (ACTION_SHOT.equals(action)) pending.put("shot", true);
             String taskId = i.getStringExtra("taskId");
             if (taskId != null) pending.put("taskId", taskId);
         } catch (Exception ignored) { }
@@ -197,6 +223,11 @@ public class MainActivity extends Activity implements Recorder.Listener {
         String s = pending.toString();
         pending = new JSONObject();
         return s;
+    }
+
+    private synchronized void deliverImages(JSONArray imgs) {
+        if (pageReady) js("App.onImages(" + imgs.toString() + ")");
+        else { try { pending.put("images", imgs); pending.remove("imagesLoading"); } catch (Exception ignored) { } }
     }
 
     private void deliverPending() {
@@ -218,6 +249,7 @@ public class MainActivity extends Activity implements Recorder.Listener {
 
     @SuppressWarnings("deprecation")
     private void applyBars(boolean dark) {
+        if (isQuick()) return;
         int bg = dark ? 0xFF14132B : 0xFFF6F4EF;
         getWindow().setStatusBarColor(bg);
         getWindow().setNavigationBarColor(bg);
@@ -246,14 +278,16 @@ public class MainActivity extends Activity implements Recorder.Listener {
     }
 
     // ----- voice -----
-    private void startVoice(String key, String hint, String lang) {
+    private void startVoice(String key, String hint, String lang) { startVoice(key, hint, lang, 0); }
+
+    private void startVoice(String key, String hint, String lang, int maxSec) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            micWait = new String[]{ key, hint, lang };
+            micWait = new String[]{ key, hint, lang, String.valueOf(maxSec) };
             requestPermissions(new String[]{ Manifest.permission.RECORD_AUDIO }, REQ_MIC);
             return;
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        recorder.start(online() ? key : "", hint, lang);
+        recorder.start(online() ? key : "", hint, lang, maxSec);
         js("App.onVoiceStarted()");
     }
 
@@ -264,7 +298,7 @@ public class MainActivity extends Activity implements Recorder.Listener {
             boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             String[] w = micWait;
             micWait = null;
-            if (ok && w != null) startVoice(w[0], w[1], w[2]);
+            if (ok && w != null) startVoice(w[0], w[1], w[2], w.length > 3 ? Integer.parseInt(w[3]) : 0);
             else js("App.onVoiceDone(false,'','Orbit needs the microphone to hear you. Allow it in App info → Permissions.')");
         }
     }
@@ -313,6 +347,22 @@ public class MainActivity extends Activity implements Recorder.Listener {
                 }
             } else js("App.onExported(false)");
             pendingExport = null;
+        } else if (requestCode == REQ_IMAGES) {
+            final java.util.List<Uri> uris = new java.util.ArrayList<>();
+            if (resultCode == RESULT_OK && data != null) {
+                if (data.getClipData() != null) for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri());
+                else if (data.getData() != null) uris.add(data.getData());
+            }
+            if (uris.isEmpty()) { if (isQuick()) js("App.onImagesCancelled && App.onImagesCancelled()"); }
+            else { js("App.onImagesLoading && App.onImagesLoading(" + uris.size() + ")"); net.execute(() -> deliverImages(Images.toJson(this, uris))); }
+        } else if (requestCode == REQ_GAUTH) {
+            String rid = gauthReq; gauthReq = null;
+            if (rid == null) return;
+            try {
+                AuthorizationResult r = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data);
+                gotGoogleToken(rid, r.getAccessToken());
+            } catch (ApiException e) { cb("onAI", rid, false, googleError(e)); }
+            catch (Exception e) { cb("onAI", rid, false, "Google sign-in was cancelled"); }
         } else if (requestCode == REQ_IMPORT) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 try (InputStream is = getContentResolver().openInputStream(data.getData())) {
@@ -343,6 +393,89 @@ public class MainActivity extends Activity implements Recorder.Listener {
         }
     }
 
+    // ----- Google (Gmail read-only, Drive) -----
+    private void googleAuthorize(final String reqId, String scopes, final boolean interactive) {
+        java.util.List<Scope> list = new java.util.ArrayList<>();
+        for (String sc : scopes.split("\\s+")) if (!sc.isEmpty()) list.add(new Scope(sc));
+        AuthorizationRequest req = AuthorizationRequest.builder().setRequestedScopes(list).build();
+        Identity.getAuthorizationClient(this).authorize(req)
+            .addOnSuccessListener(res -> {
+                if (res.hasResolution()) {
+                    if (!interactive) { cb("onAI", reqId, false, "Reconnect Google in Settings"); return; }
+                    gauthReq = reqId;
+                    try { startIntentSenderForResult(res.getPendingIntent().getIntentSender(), REQ_GAUTH, null, 0, 0, 0); }
+                    catch (Exception e) { gauthReq = null; cb("onAI", reqId, false, "Couldn't open Google sign-in"); }
+                } else gotGoogleToken(reqId, res.getAccessToken());
+            })
+            .addOnFailureListener(e -> cb("onAI", reqId, false, e instanceof ApiException ? googleError((ApiException) e) : "Google: " + e.getMessage()));
+    }
+
+    private static String googleError(ApiException e) {
+        int code = e.getStatusCode();
+        if (code == 10) return "Google sign-in isn't set up for Orbit yet. In Google Cloud, add an Android OAuth client for com.upadesh.voicetasks with SHA-1 " + SHA1 + ", and enable the Gmail and Drive APIs.";
+        if (code == 16 || code == 12501) return "Google sign-in was cancelled";
+        if (code == 7) return "No internet for Google sign-in";
+        return "Google sign-in failed (" + code + ")";
+    }
+
+    private void gotGoogleToken(final String reqId, final String token) {
+        if (token == null || token.isEmpty()) { cb("onAI", reqId, false, "Google didn't give access"); return; }
+        net.execute(() -> {
+            String email = "";
+            try {
+                String[] r = Http.request("GET", "https://gmail.googleapis.com/gmail/v1/users/me/profile", "Authorization", token, null, 10000, 15000);
+                if ("ok".equals(r[0])) email = new JSONObject(r[1]).optString("emailAddress", "");
+            } catch (Exception ignored) { }
+            try { cb("onAI", reqId, true, new JSONObject().put("token", token).put("email", email).toString()); }
+            catch (Exception e) { cb("onAI", reqId, false, "Google sign-in failed"); }
+        });
+    }
+
+    private static String googleApiCall(String method, String url, String token, String body, String ctype) {
+        java.net.HttpURLConnection con = null;
+        try {
+            java.net.URL u = new java.net.URL(url);
+            if (!"https".equals(u.getProtocol()) || !u.getHost().endsWith(".googleapis.com")) return new JSONObject().put("status", 0).put("body", "blocked").toString();
+            con = (java.net.HttpURLConnection) u.openConnection();
+            con.setRequestMethod(method);
+            con.setConnectTimeout(15000);
+            con.setReadTimeout(60000);
+            con.setRequestProperty("Authorization", "Bearer " + token);
+            if (body != null && !body.isEmpty() && !"GET".equals(method) && !"DELETE".equals(method)) {
+                con.setDoOutput(true);
+                con.setRequestProperty("Content-Type", ctype == null || ctype.isEmpty() ? "application/json" : ctype);
+                byte[] b = body.getBytes(StandardCharsets.UTF_8);
+                con.setFixedLengthStreamingMode(b.length);
+                try (OutputStream os = con.getOutputStream()) { os.write(b); }
+            }
+            int code = con.getResponseCode();
+            InputStream is = code >= 400 ? con.getErrorStream() : con.getInputStream();
+            String text = "";
+            if (is != null) {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384]; int n;
+                while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                is.close();
+                text = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+            }
+            return new JSONObject().put("status", code).put("body", text).toString();
+        } catch (Exception e) {
+            try { return new JSONObject().put("status", 0).put("body", "No connection: " + e.getMessage()).toString(); } catch (Exception x) { return "{\"status\":0}"; }
+        } finally { if (con != null) con.disconnect(); }
+    }
+
+    // secrets (backup passphrase etc.): kept in a no-backup file, never in data.json
+    private synchronized JSONObject secrets() {
+        try { File f = new File(getNoBackupFilesDir(), "secrets.json"); return f.exists() ? new JSONObject(new String(readFile(f), StandardCharsets.UTF_8)) : new JSONObject(); }
+        catch (Exception e) { return new JSONObject(); }
+    }
+
+    private static String compatUrl(String provider) {
+        if ("cerebras".equals(provider)) return "https://api.cerebras.ai/v1";
+        if ("mistral".equals(provider)) return "https://api.mistral.ai/v1";
+        return null;
+    }
+
     private static String geminiUrl(String model) {
         return "https://generativelanguage.googleapis.com/v1beta/models/" + model.trim() + ":generateContent";
     }
@@ -364,6 +497,7 @@ public class MainActivity extends Activity implements Recorder.Listener {
 
         // ----- voice -----
         @JavascriptInterface public void voiceStart(final String groqKey, final String hint, final String lang) { runOnUiThread(() -> startVoice(groqKey, hint, lang)); }
+        @JavascriptInterface public void voiceStartLong(final String groqKey, final String hint, final String lang, final int maxSeconds) { runOnUiThread(() -> startVoice(groqKey, hint, lang, maxSeconds)); }
         @JavascriptInterface public void voiceStop() { recorder.stop(); }
         @JavascriptInterface public void voiceCancel() { recorder.cancel(); runOnUiThread(() -> getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)); }
 
@@ -437,6 +571,90 @@ public class MainActivity extends Activity implements Recorder.Listener {
                 String[] r = Http.request("POST", "https://api.groq.com/openai/v1/chat/completions", "Authorization", key, body, 10000, timeoutMs > 0 ? timeoutMs : 20000);
                 cb("onAI", reqId, "ok".equals(r[0]), r[1]);
             });
+        }
+
+        /** Cerebras and Mistral (OpenAI-style chat). */
+        @JavascriptInterface
+        public void chat(final String reqId, final String provider, final String key, final String body, final int timeoutMs) {
+            final String base = compatUrl(provider);
+            if (base == null) { cb("onAI", reqId, false, "Unknown AI service"); return; }
+            net.execute(() -> {
+                String[] r = Http.request("POST", base + "/chat/completions", "Authorization", key, body, 10000, timeoutMs > 0 ? timeoutMs : 20000);
+                cb("onAI", reqId, "ok".equals(r[0]), r[1]);
+            });
+        }
+
+        @JavascriptInterface
+        public void chatModels(final String reqId, final String provider, final String key) {
+            final String base = compatUrl(provider);
+            if (base == null) { cb("onAI", reqId, false, "Unknown AI service"); return; }
+            net.execute(() -> {
+                String[] r = Http.request("GET", base + "/models", "Authorization", key, null, 10000, 15000);
+                cb("onAI", reqId, "ok".equals(r[0]), r[1]);
+            });
+        }
+
+        // ----- images -----
+        @JavascriptInterface
+        public void pickImages() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.setType("image/*");
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                try { startActivityForResult(Intent.createChooser(i, "Pick up to 5 screenshots"), REQ_IMAGES); }
+                catch (Exception e) { js("App.toast('No gallery app found')"); }
+            });
+        }
+
+        // ----- quick popup -----
+        @JavascriptInterface public boolean isQuick() { return MainActivity.this.isQuick(); }
+        @JavascriptInterface public String platform() { return "android"; }
+        @JavascriptInterface
+        public void finishQuick() {
+            runOnUiThread(() -> { notifyDataChanged(); finishAndRemoveTask(); overridePendingTransition(0, android.R.anim.fade_out); });
+        }
+        @JavascriptInterface
+        public void openMain(final String view) {
+            runOnUiThread(() -> {
+                Intent i = new Intent(MainActivity.this, MainActivity.class);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                if (isQuick()) finishAndRemoveTask();
+            });
+        }
+
+        // ----- archive (done tasks older than a year) -----
+        @JavascriptInterface public String archiveAppend(String year, String json) { return Archive.append(MainActivity.this, year, json); }
+        @JavascriptInterface public String archiveYears() { return Archive.years(MainActivity.this); }
+        @JavascriptInterface public String archiveRead(String year) { return Archive.readYear(MainActivity.this, year); }
+
+        // ----- secrets -----
+        @JavascriptInterface public String secretGet(String name) { return secrets().optString(name, ""); }
+        @JavascriptInterface
+        public void secretSet(String name, String value) {
+            synchronized (MainActivity.this) {
+                try {
+                    JSONObject o = secrets();
+                    if (value == null || value.isEmpty()) o.remove(name); else o.put(name, value);
+                    try (FileOutputStream out = new FileOutputStream(new File(getNoBackupFilesDir(), "secrets.json"))) { out.write(o.toString().getBytes(StandardCharsets.UTF_8)); }
+                } catch (Exception ignored) { }
+            }
+        }
+
+        // ----- Google -----
+        @JavascriptInterface
+        public void googleConnect(final String reqId, final String scopes, final boolean interactive, final String clientId, final String unused) {
+            runOnUiThread(() -> googleAuthorize(reqId, scopes, interactive));
+        }
+        @JavascriptInterface
+        public void googleApi(final String reqId, final String method, final String url, final String token, final String body, final String ctype) {
+            net.execute(() -> cb("onAI", reqId, true, googleApiCall(method, url, token, body, ctype)));
+        }
+        @JavascriptInterface
+        public void googleDisconnect(final String token) {
+            if (token == null || token.isEmpty()) return;
+            net.execute(() -> Http.request("POST", "https://oauth2.googleapis.com/revoke?token=" + Uri.encode(token), "x-none", "", "", 10000, 15000));
         }
 
         @JavascriptInterface

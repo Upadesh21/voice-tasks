@@ -39,6 +39,9 @@ final class Recorder {
     private static final int MAX_SECONDS = 360;           // 6 minutes (brain dump)
     private static final int MIN_PIECE_MS = 4000;          // don't cut pieces shorter than this
     private static final int MAX_PIECE_MS = 24000;         // always cut by this length
+    // meeting mode: up to 90 min, bigger pieces (fewer requests), the whole recording is not kept in memory
+    private volatile int maxSeconds = MAX_SECONDS, minPieceMs = MIN_PIECE_MS, maxPieceMs = MAX_PIECE_MS;
+    private volatile boolean longMode = false;
     private static final int PAUSE_MS = 450;               // a pause this long is a good place to cut
 
     private final Context ctx;
@@ -65,8 +68,15 @@ final class Recorder {
     static File queueDir(Context c) { File d = new File(c.getFilesDir(), "voice-queue"); if (!d.exists()) d.mkdirs(); return d; }
 
     @SuppressLint("MissingPermission")
-    synchronized void start(String groqKey, String hint, String language) {
+    synchronized void start(String groqKey, String hint, String language) { start(groqKey, hint, language, 0); }
+
+    @SuppressLint("MissingPermission")
+    synchronized void start(String groqKey, String hint, String language, int maxSec) {
         if (running) return;
+        longMode = maxSec > MAX_SECONDS;
+        maxSeconds = longMode ? Math.min(maxSec, 5400) : MAX_SECONDS;
+        minPieceMs = longMode ? 15000 : MIN_PIECE_MS;
+        maxPieceMs = longMode ? 45000 : MAX_PIECE_MS;
         this.groqKey = groqKey == null ? "" : groqKey.trim();
         this.hint = hint == null ? "" : hint;
         this.language = language == null ? "" : language;
@@ -117,12 +127,13 @@ final class Recorder {
                 listener.onLevel((float) Math.min(1.0, Math.max(0, (rms - noise) / 4000.0)));
 
                 int pieceMs = (all.size() - pieceStart) / 2 * 1000 / RATE;
-                if (!groqKey.isEmpty() && ((pieceMs >= MIN_PIECE_MS && quietMs >= PAUSE_MS) || pieceMs >= MAX_PIECE_MS)) {
+                if (!groqKey.isEmpty() && ((pieceMs >= minPieceMs && quietMs >= PAUSE_MS) || pieceMs >= maxPieceMs)) {
                     byte[] raw = all.toByteArray();
                     sendPiece(slice(raw, pieceStart, raw.length));
-                    pieceStart = raw.length;
+                    if (longMode) { all.reset(); pieceStart = 0; lastPieceEnd = 0; }
+                    else pieceStart = raw.length;
                 }
-                if (all.size() >= RATE * 2 * MAX_SECONDS) running = false;
+                if (System.currentTimeMillis() - startedAt >= maxSeconds * 1000L) running = false;
             }
         } catch (Exception e) {
             running = false;
@@ -134,23 +145,23 @@ final class Recorder {
         if (cancelled) return;
 
         byte[] raw = all.toByteArray();
-        writeWav(lastWav(ctx), raw);
-        if (raw.length < RATE * 2 / 2) { listener.onDone(false, "", "Didn't catch anything. Try again a little closer to the mic."); return; }
+        if (!longMode) writeWav(lastWav(ctx), raw);
+        if (!longMode && raw.length < RATE * 2 / 2) { listener.onDone(false, "", "Didn't catch anything. Try again a little closer to the mic."); return; }
         if (groqKey.isEmpty()) { listener.onDone(false, "", "nokey"); return; }
 
         // send what's left after the last cut
         int lastStart = lastPieceEnd;
         if (raw.length - lastStart > RATE * 2 / 4) sendPiece(slice(raw, lastStart, raw.length));
 
-        // wait for all pieces (max 25 s)
-        long until = System.currentTimeMillis() + 25000;
+        // wait for all pieces (max 25 s, longer for meetings)
+        long until = System.currentTimeMillis() + (longMode ? 60000 : 25000);
         synchronized (pieces) {
             while (pending > 0 && System.currentTimeMillis() < until) {
                 try { pieces.wait(250); } catch (InterruptedException ignored) { }
             }
         }
         if (cancelled) return;
-        if (pieceFailed || pending > 0) { listener.onDone(false, joined(), failReason == null ? "Groq didn't answer in time" : failReason); return; }
+        if (!longMode && (pieceFailed || pending > 0)) { listener.onDone(false, joined(), failReason == null ? "Groq didn't answer in time" : failReason); return; }
         listener.onDone(true, joined(), null);
     }
 

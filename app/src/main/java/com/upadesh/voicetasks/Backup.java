@@ -18,7 +18,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
-/** Writes a copy of the data (without the API keys) to Downloads/Orbit once a day and keeps the newest 14. */
+/** Writes a copy of the data (without the API keys) to Downloads/Orbit once a day (newest 14 kept) and once a month (12 kept). */
 final class Backup {
     private static final String FOLDER = Environment.DIRECTORY_DOWNLOADS + "/Orbit";
     private static final int KEEP = 14;
@@ -39,6 +39,12 @@ final class Backup {
             if (write(c, root, "orbit-" + day + ".json") == null) {
                 prefs(c).edit().putString("lastBackupDay", day).putLong("lastBackupAt", System.currentTimeMillis()).apply();
                 prune(c);
+            }
+            // one copy per month, 12 kept
+            String month = day.substring(0, 7);
+            if (!month.equals(prefs(c).getString("lastBackupMonth", "")) && write(c, root, "orbit-month-" + month + ".json") == null) {
+                prefs(c).edit().putString("lastBackupMonth", month).apply();
+                pruneMonths(c);
             }
         } catch (Exception ignored) { }
     }
@@ -88,11 +94,22 @@ final class Backup {
         }
     }
 
+    private static void pruneMonths(Context c) {
+        ContentResolver r = c.getContentResolver();
+        String[] proj = { MediaStore.MediaColumns._ID };
+        String sel = MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ? AND " + MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?";
+        try (Cursor cur = r.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, proj, sel, new String[]{ "orbit-month-%.json", FOLDER + "%" }, MediaStore.MediaColumns.DISPLAY_NAME + " DESC")) {
+            if (cur == null) return;
+            int i = 0;
+            while (cur.moveToNext()) { if (++i <= 12) continue; try { r.delete(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cur.getLong(0)), null, null); } catch (Exception ignored) { } }
+        } catch (Exception ignored) { }
+    }
+
     private static void prune(Context c) {
         ContentResolver r = c.getContentResolver();
         String[] proj = { MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME };
-        String sel = MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ? AND " + MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?";
-        String[] args = { "orbit-%.json", FOLDER + "%" };
+        String sel = MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ? AND " + MediaStore.MediaColumns.DISPLAY_NAME + " NOT LIKE ? AND " + MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?";
+        String[] args = { "orbit-%.json", "orbit-month-%", FOLDER + "%" };
         try (Cursor cur = r.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, proj, sel, args, MediaStore.MediaColumns.DISPLAY_NAME + " DESC")) {
             if (cur == null) return;
             int i = 0;

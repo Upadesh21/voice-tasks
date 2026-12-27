@@ -1,7 +1,7 @@
 // Orbit for Windows — the same app as on Android, in a desktop window with tray, global hotkey,
 // reminders, voice and encrypted Wi-Fi sync. The web app in ./web is shared with Android.
 'use strict';
-const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, globalShortcut, shell, dialog, clipboard, nativeTheme, nativeImage, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, globalShortcut, shell, dialog, clipboard, nativeTheme, nativeImage, powerMonitor, screen, safeStorage } = require('electron');
 const path = require('path'), fs = require('fs'), os = require('os'), http = require('http'), dgram = require('dgram'), crypto = require('crypto');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
@@ -14,7 +14,10 @@ const LAST_WAV = path.join(DATA_DIR, 'last-voice.wav');
 const PREFS = path.join(DATA_DIR, 'prefs.json');
 fs.mkdirSync(QUEUE, { recursive: true });
 
-let win = null, tray = null, quitting = false, pageReady = false, pending = {};
+let win = null, quick = null, tray = null, quitting = false, pageReady = false, pending = {}, quickReady = false, quickPending = {};
+const ARCHIVE = path.join(DATA_DIR, 'archive');
+const SECRETS = path.join(DATA_DIR, 'secrets.bin');
+fs.mkdirSync(ARCHIVE, { recursive: true });
 function prefs() { try { return JSON.parse(fs.readFileSync(PREFS, 'utf8')); } catch (e) { return {}; } }
 function setPrefs(p) { fs.writeFileSync(PREFS, JSON.stringify(Object.assign(prefs(), p))); }
 function readData() { try { return fs.readFileSync(DATA, 'utf8'); } catch (e) { return ''; } }
@@ -25,6 +28,7 @@ function writeData(json) {
   fs.renameSync(tmp, DATA);
 }
 function send(fn, ...args) { if (win && !win.isDestroyed()) win.webContents.send('cb', fn, args); }
+function sendQuick(fn, ...args) { if (quick && !quick.isDestroyed()) quick.webContents.send('cb', fn, args); }
 function show() { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 
 // ---------- window ----------
@@ -52,12 +56,112 @@ function createWindow() {
   win.webContents.on('before-input-event', (e, input) => { if (input.key === 'F12' && input.control) win.webContents.toggleDevTools(); });
 }
 
+// ---------- quick capture bar (Ctrl+Shift+Space): a small Spotlight-style window over everything ----------
+function createQuick() {
+  quick = new BrowserWindow({
+    width: 640, height: 560, show: false, frame: false, transparent: true, resizable: false, movable: true, skipTaskbar: true, alwaysOnTop: true,
+    backgroundColor: '#00000000', hasShadow: false, title: 'Add to Orbit', icon: path.join(__dirname, 'build', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: false, nodeIntegration: false, sandbox: false, spellcheck: true }
+  });
+  quick.loadFile(path.join(__dirname, 'web', 'index.html'), { hash: 'quick' });
+  quick.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+  quick.webContents.session.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'media' || perm === 'clipboard-read' || perm === 'notifications'));
+  quick.on('close', (e) => { if (!quitting) { e.preventDefault(); quick.hide(); } });
+}
+function showQuick(o) {
+  if (!quick || quick.isDestroyed()) createQuick();
+  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  quick.setBounds({ x: Math.round(d.x + (d.width - 640) / 2), y: Math.round(d.y + d.height * 0.16), width: 640, height: 560 });
+  quick.show(); quick.focus();
+  if (quickReady) sendQuick('onIntent', o || { type: true }); else Object.assign(quickPending, o || { type: true });
+}
+function quickFromClipboard() {
+  const img = clipboard.readImage();
+  if (img && !img.isEmpty()) {
+    const sz = img.getSize(), k = Math.min(1, 1280 / Math.max(sz.width, sz.height));
+    const small = k < 1 ? img.resize({ width: Math.round(sz.width * k), quality: 'good' }) : img;
+    return showQuick({ images: [{ mime: 'image/jpeg', b64: small.toJPEG(82).toString('base64') }] });
+  }
+  const t = (clipboard.readText() || '').trim();
+  if (t) return showQuick({ shared: t });
+  showQuick({ type: true });
+}
+function imagesFromFiles(files) {
+  return (files || []).slice(0, 5).map((f) => {
+    try {
+      const img = nativeImage.createFromPath(f); if (img.isEmpty()) return null;
+      const sz = img.getSize(), k = Math.min(1, 1280 / Math.max(sz.width, sz.height));
+      const small = k < 1 ? img.resize({ width: Math.round(sz.width * k), quality: 'good' }) : img;
+      return { mime: 'image/jpeg', b64: small.toJPEG(82).toString('base64') };
+    } catch (e) { return null; }
+  }).filter(Boolean);
+}
+
+// ---------- secrets (backup passphrase, Google sign-in): encrypted with Windows' own protection, never in data.json ----------
+function secrets() {
+  try { const b = fs.readFileSync(SECRETS); return JSON.parse(safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(b) : b.toString('utf8')); } catch (e) { return {}; }
+}
+function setSecret(k, v) {
+  const o = secrets(); if (v) o[k] = v; else delete o[k];
+  const txt = JSON.stringify(o);
+  fs.writeFileSync(SECRETS, safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(txt) : Buffer.from(txt));
+}
+
+// ---------- Google sign-in for Gmail (read-only) and Drive: your own Desktop OAuth client, PKCE, loopback ----------
+let gAccess = null, gAccessUntil = 0;
+async function googleToken(scopes, interactive, clientId) {
+  const s = dataObj().settings || {};
+  clientId = clientId || s.googleClientId;
+  const secret = secrets().googleClientSecret || '';
+  if (!clientId) return [false, 'Add your Google app ID first (Settings → AI & connections → Google app ID).'];
+  if (gAccess && Date.now() < gAccessUntil - 60000 && !interactive) return [true, gAccess];
+  const refresh = secrets().googleRefresh;
+  if (refresh && !interactive) {
+    const r = await request('POST', 'https://oauth2.googleapis.com/token', { 'Content-Type': 'application/x-www-form-urlencoded' },
+      new URLSearchParams({ client_id: clientId, client_secret: secret, refresh_token: refresh, grant_type: 'refresh_token' }).toString(), 20000);
+    if (r[0]) { const o = JSON.parse(r[1]); gAccess = o.access_token; gAccessUntil = Date.now() + (o.expires_in || 3600) * 1000; return [true, gAccess]; }
+    if (/invalid_grant/.test(r[1])) setSecret('googleRefresh', '');
+    return [false, 'Reconnect Google in Settings'];
+  }
+  if (!interactive) return [false, 'Reconnect Google in Settings'];
+  const verifier = crypto.randomBytes(48).toString('base64url');
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  const state = crypto.randomBytes(12).toString('hex');
+  const code = await new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      const u = new URL(req.url, 'http://127.0.0.1');
+      if (u.pathname !== '/') { res.writeHead(404); return res.end(); }
+      const ok = u.searchParams.get('state') === state && u.searchParams.get('code');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<html><body style="font-family:Segoe UI,sans-serif;background:#F6F4EF;color:#221F47;display:grid;place-items:center;height:100vh;margin:0"><div style="text-align:center"><h2>' + (ok ? 'Orbit is connected to Google.' : 'Google sign-in didn\'t finish.') + '</h2><p>You can close this tab.</p></div></body></html>');
+      srv.close(); resolve(ok ? u.searchParams.get('code') + '|' + srv.redirect : null);
+    });
+    srv.listen(0, '127.0.0.1', () => {
+      srv.redirect = 'http://127.0.0.1:' + srv.address().port;
+      shell.openExternal('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: clientId, redirect_uri: srv.redirect, response_type: 'code', scope: scopes, code_challenge: challenge, code_challenge_method: 'S256', access_type: 'offline', prompt: 'consent', state }).toString());
+    });
+    setTimeout(() => { try { srv.close(); } catch (e) { } resolve(null); }, 170000);
+  });
+  if (!code) return [false, 'Google sign-in didn\'t finish'];
+  const [c, redirect] = code.split('|');
+  const r = await request('POST', 'https://oauth2.googleapis.com/token', { 'Content-Type': 'application/x-www-form-urlencoded' },
+    new URLSearchParams({ client_id: clientId, client_secret: secret, code: c, code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: redirect }).toString(), 20000);
+  if (!r[0]) return [false, 'Google: ' + r[1].slice(0, 200)];
+  const o = JSON.parse(r[1]);
+  if (o.refresh_token) setSecret('googleRefresh', o.refresh_token);
+  gAccess = o.access_token; gAccessUntil = Date.now() + (o.expires_in || 3600) * 1000;
+  if (win) show();
+  return [true, gAccess];
+}
+
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'build', 'tray.png')));
   tray.setToolTip('Orbit');
   const build = () => Menu.buildFromTemplate([
     { label: 'Open Orbit', click: show },
-    { label: 'Speak a task   Ctrl+Shift+Space', click: () => { show(); intent({ voice: true }); } },
+    { label: 'Quick add   Ctrl+Shift+Space', click: () => showQuick({ type: true }) },
+    { label: 'Speak a task', click: () => showQuick({ voice: true }) },
+    { label: 'Screenshot to tasks   Ctrl+Shift+V', click: quickFromClipboard },
     { label: 'Search', click: () => { show(); intent({ search: true }); } },
     { type: 'separator' },
     { label: 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (m) => app.setLoginItemSettings({ openAtLogin: m.checked, args: ['--hidden'] }) },
@@ -82,6 +186,7 @@ async function request(method, url, headers, body, timeoutMs) {
     return [false, e.name === 'AbortError' ? 'No connection: timeout' : 'No connection: ' + e.message];
   } finally { clearTimeout(t); }
 }
+const COMPAT = { cerebras: 'https://api.cerebras.ai/v1', mistral: 'https://api.mistral.ai/v1' };
 const geminiUrl = (m) => 'https://generativelanguage.googleapis.com/v1beta/models/' + String(m).trim() + ':generateContent';
 async function transcribe(key, wav, prompt, lang) {
   if (!key) return [false, 'nokey'];
@@ -158,7 +263,14 @@ function backupNow() {
   try { const day = new Date().toISOString().slice(0, 10); fs.writeFileSync(path.join(backupDir(), 'orbit-' + day + '.json'), stripKeys(readData() || '{}')); setPrefs({ lastBackup: new Date().toLocaleString() }); prune(); return 'ok'; }
   catch (e) { return e.message; }
 }
-function prune() { const d = backupDir(); fs.readdirSync(d).filter((f) => /^orbit-\d{4}-\d\d-\d\d\.json$/.test(f)).sort().reverse().slice(14).forEach((f) => fs.unlinkSync(path.join(d, f))); }
+function prune() {
+  const d = backupDir();
+  fs.readdirSync(d).filter((f) => /^orbit-\d{4}-\d\d-\d\d\.json$/.test(f)).sort().reverse().slice(14).forEach((f) => fs.unlinkSync(path.join(d, f)));
+  // one copy per month, 12 kept
+  const month = new Date().toISOString().slice(0, 7), mf = path.join(d, 'orbit-month-' + month + '.json');
+  if (!fs.existsSync(mf)) { try { fs.writeFileSync(mf, stripKeys(readData() || '{}')); } catch (e) { } }
+  fs.readdirSync(d).filter((f) => /^orbit-month-\d{4}-\d\d\.json$/.test(f)).sort().reverse().slice(12).forEach((f) => fs.unlinkSync(path.join(d, f)));
+}
 function maybeDailyBackup() {
   const s = (dataObj().settings || {}), day = new Date().toISOString().slice(0, 10);
   if (s.autoBackup === false || prefs().backupDay === day) return;
@@ -278,6 +390,24 @@ const sync = {
   load: () => readData(),
   save: (json) => { writeData(json); schedule(); maybeDailyBackup(); return true; },
   ready: () => { pageReady = true; const p = JSON.stringify(pending); pending = {}; return p; },
+  readyQuick: () => { quickReady = true; const p = JSON.stringify(quickPending); quickPending = {}; return p; },
+  platform: () => 'windows',
+  finishQuick: () => { if (quick && !quick.isDestroyed()) quick.hide(); send('reload'); return true; },
+  openMain: () => { if (quick && !quick.isDestroyed()) quick.hide(); show(); return true; },
+  archiveAppend: (year, json) => {
+    try {
+      if (!/^\d{4}$/.test(year)) return 'bad year';
+      const f = path.join(ARCHIVE, year + '.json');
+      const cur = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : [], ids = new Set(cur.map((t) => t.id));
+      JSON.parse(json).forEach((t) => { if (!ids.has(t.id)) { ids.add(t.id); cur.push(t); } });
+      fs.writeFileSync(f + '.tmp', JSON.stringify(cur)); fs.renameSync(f + '.tmp', f);
+      return 'ok';
+    } catch (e) { return 'error: ' + e.message; }
+  },
+  archiveYears: () => JSON.stringify(fs.readdirSync(ARCHIVE).filter((f) => /^\d{4}\.json$/.test(f)).map((f) => +f.slice(0, 4)).sort()),
+  archiveRead: (year) => { try { return fs.readFileSync(path.join(ARCHIVE, String(year).replace(/\D/g, '') + '.json'), 'utf8'); } catch (e) { return '[]'; } },
+  secretGet: (k) => secrets()[k] || '',
+  secretSet: (k, v) => { setSecret(k, v); return true; },
   systemDark: () => nativeTheme.shouldUseDarkColors,
   canNotify: () => Notification.isSupported(), exactAlarmsAllowed: () => true,
   testReminder: () => { setTimeout(() => notify('Test reminder', 'This is how Orbit reminders look on Windows.'), 10000); return 'ok'; },
@@ -295,6 +425,7 @@ const sync = {
   syncReply: (rid, json) => { const f = waiting[rid]; delete waiting[rid]; if (f) f(json || null); return true; }
 };
 ipcMain.on('sync', (e, name, args) => {
+  if (name === 'ready' && quick && e.sender === quick.webContents) name = 'readyQuick';
   try { const f = sync[name]; e.returnValue = f ? f.apply(null, args || []) : null; } catch (err) { e.returnValue = null; }
 });
 const asyncCalls = {
@@ -302,6 +433,27 @@ const asyncCalls = {
   groq: async (key, body, timeout) => request('POST', 'https://api.groq.com/openai/v1/chat/completions', { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body, timeout || 20000),
   listModels: async (key) => request('GET', 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { 'x-goog-api-key': key }, null, 15000),
   groqModels: async (key) => request('GET', 'https://api.groq.com/openai/v1/models', { Authorization: 'Bearer ' + key }, null, 15000),
+  chat: async (provider, key, body, timeout) => { const b = COMPAT[provider]; return b ? request('POST', b + '/chat/completions', { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body, timeout || 20000) : [false, 'Unknown AI service']; },
+  chatModels: async (provider, key) => { const b = COMPAT[provider]; return b ? request('GET', b + '/models', { Authorization: 'Bearer ' + key }, null, 15000) : [false, 'Unknown AI service']; },
+  googleConnect: async (scopes, interactive, clientId) => {
+    const t = await googleToken(scopes, interactive, clientId);
+    if (!t[0]) return t;
+    const p = await request('GET', 'https://gmail.googleapis.com/gmail/v1/users/me/profile', { Authorization: 'Bearer ' + t[1] }, null, 15000);
+    let email = ''; try { email = JSON.parse(p[1]).emailAddress || ''; } catch (e) { }
+    return [true, JSON.stringify({ token: t[1], email })];
+  },
+  googleApi: async (method, url, token, body, ctype) => {
+    let u; try { u = new URL(url); } catch (e) { return [true, JSON.stringify({ status: 0, body: 'bad url' })]; }
+    if (u.protocol !== 'https:' || !u.hostname.endsWith('.googleapis.com')) return [true, JSON.stringify({ status: 0, body: 'blocked' })];
+    try {
+      const r = await fetch(url, { method, headers: Object.assign({ Authorization: 'Bearer ' + token }, body && method !== 'GET' && method !== 'DELETE' ? { 'Content-Type': ctype || 'application/json' } : {}), body: body && method !== 'GET' && method !== 'DELETE' ? body : undefined });
+      return [true, JSON.stringify({ status: r.status, body: await r.text() })];
+    } catch (e) { return [true, JSON.stringify({ status: 0, body: 'No connection: ' + e.message })]; }
+  },
+  pickImages: async () => {
+    const r = await dialog.showOpenDialog(quick && quick.isVisible() ? quick : win, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }] });
+    return [true, JSON.stringify(r.canceled ? [] : imagesFromFiles(r.filePaths))];
+  },
   httpGet: async (url) => /^https:\/\/([a-z-]+\.)?open-meteo\.com\//.test(url) ? request('GET', url, {}, null, 15000) : [false, 'blocked'],
   transcribe: async (source, key, hint, lang) => { const f = audioFor(source); if (!fs.existsSync(f)) return [false, 'No recording found']; return transcribe(key, fs.readFileSync(f), hint, lang); },
   geminiAudio: async (source, key, model, prompt, cfg) => {
@@ -330,14 +482,15 @@ const asyncCalls = {
 ipcMain.on('call', async (e, name, rid, args) => {
   let r;
   try { r = asyncCalls[name] ? await asyncCalls[name].apply(null, args || []) : [false, 'unknown']; } catch (err) { r = [false, String(err && err.message)]; }
-  send('onAI', rid, !!r[0], r[1] == null ? '' : String(r[1]));
+  if (!e.sender.isDestroyed()) e.sender.send('cb', 'onAI', [rid, !!r[0], r[1] == null ? '' : String(r[1])]);
 });
 ipcMain.on('saveWav', (e, buf) => { try { fs.writeFileSync(LAST_WAV, Buffer.from(buf)); } catch (err) { } });
 ipcMain.handle('transcribeWav', async (e, buf, key, hint, lang) => transcribe(key, Buffer.from(buf), hint, lang));
 ipcMain.handle('transcribeLast', async (e, key, hint, lang) => transcribe(key, fs.readFileSync(LAST_WAV), hint, lang));
 ipcMain.on('fire', (e, name, args) => {
   const a = args || [];
-  if (name === 'openUrl') shell.openExternal(a[0]);
+  if (name === 'openUrl') { if (/^https?:\/\//.test(a[0])) shell.openExternal(a[0]); }
+  else if (name === 'googleDisconnect') { const t = a[0] || gAccess; gAccess = null; const rf = secrets().googleRefresh; setSecret('googleRefresh', ''); if (t || rf) request('POST', 'https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(rf || t), {}, null, 10000); }
   else if (name === 'focusStart') { clearTimeout(focusTimer); const end = a[0]; tray && tray.setToolTip('Orbit · ' + (a[2] === 'break' ? 'break' : 'focus') + ' until ' + fmtTime(end)); focusTimer = setTimeout(() => { tray && tray.setToolTip('Orbit'); notify(a[2] === 'break' ? "Break's over" : 'Focus round done', a[2] === 'break' ? 'Ready for the next round?' : 'Nice focus' + (a[1] ? ' on ' + a[1] : '') + '.'); }, Math.max(0, end - Date.now())); }
   else if (name === 'focusStop') { clearTimeout(focusTimer); tray && tray.setToolTip('Orbit'); }
   else if (name === 'exportFile') {
@@ -362,7 +515,9 @@ app.whenReady().then(() => {
   schedule();
   maybeDailyBackup();
   if (!prefs().loginSet) { app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] }); setPrefs({ loginSet: true }); }
-  globalShortcut.register('Control+Shift+Space', () => { show(); intent({ voice: true }); });
+  createQuick();
+  globalShortcut.register('Control+Shift+Space', () => { if (quick && quick.isVisible() && quick.isFocused()) quick.hide(); else showQuick({ type: true }); });
+  globalShortcut.register('Control+Shift+V', quickFromClipboard);
   globalShortcut.register('Control+Shift+O', () => { if (win.isVisible() && win.isFocused()) win.hide(); else show(); });
   nativeTheme.on('updated', () => send('onSystemTheme'));
   powerMonitor.on('resume', () => { schedule(); send('onResume'); });

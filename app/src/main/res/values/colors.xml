@@ -7,4 +7,7 @@
     <color name="w_label">#000000</color>
     <color name="w_label2">#8A8A8E</color>
     <color name="w_sep">#1F3C3C43</color>
+    <color name="w_ink">#221F47</color>
+    <color name="w_faint">#9A958C</color>
+    <color name="w_chip">#F1EEE8</color>
 </resources>

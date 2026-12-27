@@ -31,12 +31,31 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- Small "Add to Orbit" popup over other apps: share sheet (text and up to 5 images), tile, widget, shortcuts -->
+        <activity
+            android:name=".QuickActivity"
+            android:exported="true"
+            android:label="@string/quick_label"
+            android:theme="@style/QuickTheme"
+            android:taskAffinity="com.upadesh.voicetasks.quick"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density">
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+            <intent-filter android:label="@string/share_label">
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
         </activity>
 
         <receiver android:name=".ReminderReceiver" android:exported="false" />
@@ -64,6 +83,13 @@
             </intent-filter>
         </service>
 
+
+        <receiver android:name=".TodayWidget" android:exported="true" android:label="@string/today_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today_info" />
+        </receiver>
 
         <receiver android:name=".VoiceWidget" android:exported="true" android:label="@string/widget_label">
             <intent-filter>

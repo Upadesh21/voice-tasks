@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/tw_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_card"
+    android:orientation="vertical"
+    android:padding="14dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/widget_night"
+        android:orientation="vertical"
+        android:paddingStart="14dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="10dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+            <TextView android:id="@+id/tw_label" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:textColor="#8FE3D2" android:textSize="11sp" android:textStyle="bold" android:letterSpacing="0.08" android:maxLines="1" android:text="TODAY" />
+            <TextView android:id="@+id/tw_count" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textColor="#FFFFFF" android:textSize="12sp" android:textStyle="bold" android:text="0/0" />
+        </LinearLayout>
+        <TextView android:id="@+id/tw_next" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp"
+            android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" android:maxLines="2" android:ellipsize="end" android:text="@string/today_empty" />
+        <ProgressBar android:id="@+id/tw_progress" style="@android:style/Widget.ProgressBar.Horizontal"
+            android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="8dp"
+            android:max="1" android:progress="0" android:progressDrawable="@drawable/widget_progress" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/tw_row1" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:paddingTop="8dp" android:gravity="center_vertical">
+        <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/widget_box" android:contentDescription="@null" />
+        <TextView android:id="@+id/tw_t1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:textColor="@color/w_ink" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/tw_w1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/w_faint" android:textSize="11sp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/tw_row2" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:paddingTop="6dp" android:gravity="center_vertical">
+        <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/widget_box" android:contentDescription="@null" />
+        <TextView android:id="@+id/tw_t2" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:textColor="@color/w_ink" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/tw_w2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/w_faint" android:textSize="11sp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/tw_row3" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:paddingTop="6dp" android:gravity="center_vertical">
+        <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/widget_box" android:contentDescription="@null" />
+        <TextView android:id="@+id/tw_t3" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:textColor="@color/w_ink" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/tw_w3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/w_faint" android:textSize="11sp" />
+    </LinearLayout>
+
+    <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="8dp">
+        <LinearLayout android:id="@+id/tw_type" android:layout_width="0dp" android:layout_height="40dp" android:layout_weight="1" android:background="@drawable/widget_pill" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="14dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Type a task…" android:textColor="@color/w_faint" android:textSize="13sp" />
+        </LinearLayout>
+        <ImageView android:id="@+id/tw_shot" android:layout_width="40dp" android:layout_height="40dp" android:layout_marginStart="8dp" android:background="@drawable/widget_pill" android:padding="10dp" android:src="@drawable/ic_shot" android:contentDescription="Screenshot to tasks" />
+        <ImageView android:id="@+id/tw_mic" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginStart="8dp" android:background="@drawable/widget_mic_bg" android:padding="11dp" android:src="@drawable/ic_mic_white" android:contentDescription="@string/widget_text" />
+    </LinearLayout>
+</LinearLayout>

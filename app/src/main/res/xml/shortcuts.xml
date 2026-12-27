@@ -2,7 +2,11 @@
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut android:shortcutId="voice" android:enabled="true" android:icon="@drawable/ic_sc_mic"
         android:shortcutShortLabel="@string/shortcut_voice_short" android:shortcutLongLabel="@string/shortcut_voice_long">
-        <intent android:action="com.upadesh.voicetasks.VOICE" android:targetPackage="com.upadesh.voicetasks" android:targetClass="com.upadesh.voicetasks.MainActivity" />
+        <intent android:action="com.upadesh.voicetasks.VOICE" android:targetPackage="com.upadesh.voicetasks" android:targetClass="com.upadesh.voicetasks.QuickActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="shot" android:enabled="true" android:icon="@drawable/ic_sc_paste"
+        android:shortcutShortLabel="@string/shortcut_shot" android:shortcutLongLabel="@string/shortcut_shot_long">
+        <intent android:action="com.upadesh.voicetasks.SHOT" android:targetPackage="com.upadesh.voicetasks" android:targetClass="com.upadesh.voicetasks.QuickActivity" />
     </shortcut>
     <shortcut android:shortcutId="dump" android:enabled="true" android:icon="@drawable/ic_sc_paste"
         android:shortcutShortLabel="@string/shortcut_paste" android:shortcutLongLabel="@string/shortcut_paste_long">
