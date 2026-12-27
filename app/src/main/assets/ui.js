@@ -775,9 +775,11 @@
     el.innerHTML = '<div class="vp" role="dialog" aria-label="Listening"><div class="vtop"><span class="rec"><i></i><span id="v-time">Starting…</span></span><span>' + (V.mode === 'dump' ? 'Brain dump · talk freely' : V.mode === 'note' ? 'New note · talk freely' : V.mode === 'append' ? 'Adding to your note' : V.mode === 'journal' ? 'Journal · talk freely' : (s.groqKey ? 'Groq Whisper · live' : 'Gemini')) + '</span></div>' +
       '<div class="words" id="v-words"><span class="soft">' + (V.mode === 'dump' ? 'Say everything on your mind. Orbit will split it into tasks.' : V.mode === 'note' ? 'Say your idea. Orbit gives it a title and keeps your words.' : V.mode === 'append' ? 'Say what to add.' : V.mode === 'journal' ? 'How was your day? What\'s on your mind?' : 'Listening… say a task, or several.') + '</span></div>' +
       '<div class="note" id="v-note">Take your time. Pause as long as you like.</div>' +
-      '<div class="wave" id="v-wave">' + new Array(28).join('<i></i>') + '</div>' +
+      '<div class="vviz" id="v-viz"><canvas id="v-canvas" aria-hidden="true"></canvas><div class="vorb" aria-hidden="true"><i class="vrip"></i><i class="vrip r2"></i><i class="vring"></i><span class="vcore" id="v-core"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span></div></div>' +
       '<div class="vbtns"><button class="cancel" id="v-cancel">Cancel</button><button class="done" id="v-done">' + svgCheck() + 'Done</button></div></div>';
     document.body.appendChild(el);
+    V.lv = 0; V.target = 0;
+    startViz();
     $('#v-cancel').onclick = cancelVoice;
     $('#v-done').onclick = stopVoice;
     try { A().voiceStart(s.groqKey || '', O.speechHint(), O.speechLang()); } catch (e) { endVoice(); O.toast('Couldn\'t start the microphone'); }
@@ -799,14 +801,51 @@
   App.onVoiceLevel = function (l) {
     if (O.mtg) return O.mtg.onLevel(l);
     if (!V) return;
-    V.levels.push(l);
-    if (V.levels.length > 27) V.levels.shift();
-    var bars = $$('#v-wave i');
-    for (var i = 0; i < bars.length; i++) {
-      var v = V.levels[V.levels.length - 1 - Math.abs(i - 13)] || 0;
-      bars[i].style.height = Math.max(5, Math.min(42, 5 + v * 90 * (1 - Math.abs(i - 13) / 18))) + 'px';
-    }
+    V.target = Math.min(1, Math.pow(Math.max(0, l), 0.7) * 1.5);
   };
+  // Listening animation: three flowing aurora waves that breathe when quiet and swell with your voice,
+  // around a glowing mic orb that pulses with the level. Calm and still when Reduce Motion is on.
+  function startViz() {
+    var cv = $('#v-canvas'); if (!cv) return;
+    var g = cv.getContext('2d'), dpr = window.devicePixelRatio || 1, still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var waves = [
+      { f: 1.6, s: 1.9, a: 1.0, ph: 0, c: ['rgba(62,224,192,0)', 'rgba(62,224,192,.95)', 'rgba(143,227,210,0)'], w: 2.6 },
+      { f: 2.3, s: -2.6, a: 0.72, ph: 1.7, c: ['rgba(42,107,255,0)', 'rgba(110,150,255,.85)', 'rgba(42,107,255,0)'], w: 2.2 },
+      { f: 3.1, s: 3.4, a: 0.5, ph: 3.1, c: ['rgba(203,239,74,0)', 'rgba(203,239,74,.75)', 'rgba(203,239,74,0)'], w: 1.8 }
+    ];
+    function size() { var r = cv.getBoundingClientRect(); cv.width = Math.max(1, Math.round(r.width * dpr)); cv.height = Math.max(1, Math.round(r.height * dpr)); }
+    size();
+    function draw(t) {
+      if (!V || !document.body.contains(cv)) return;
+      if (cv.width !== Math.round(cv.getBoundingClientRect().width * dpr)) size();
+      V.lv += ((V.stopping ? 0.05 : V.target) - V.lv) * 0.16;
+      V.target *= 0.92;   // fall back gently between level updates
+      var W = cv.width, H = cv.height, mid = H / 2, lv = V.lv, time = t / 1000;
+      g.clearRect(0, 0, W, H);
+      g.globalCompositeOperation = 'lighter';
+      waves.forEach(function (wv, k) {
+        var amp = H * 0.42 * (0.24 + lv * 0.76) * wv.a * (0.85 + 0.15 * Math.sin(time * 1.3 + k));
+        var grad = g.createLinearGradient(0, 0, W, 0);
+        grad.addColorStop(0, wv.c[0]); grad.addColorStop(0.5, wv.c[1]); grad.addColorStop(1, wv.c[2]);
+        g.beginPath();
+        for (var x = 0; x <= W; x += 3 * dpr) {
+          var p = x / W, env = Math.pow(Math.sin(Math.PI * p), 2);
+          var y = mid + Math.sin(p * Math.PI * 2 * wv.f + time * wv.s + wv.ph) * amp * env;
+          if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
+        }
+        g.strokeStyle = grad; g.lineWidth = wv.w * dpr; g.stroke();
+        // soft glow fill under the first wave
+        if (k === 0) { g.lineTo(W, mid); g.lineTo(0, mid); g.closePath(); g.fillStyle = 'rgba(62,224,192,' + (0.05 + lv * 0.08) + ')'; g.fill(); }
+      });
+      g.globalCompositeOperation = 'source-over';
+      var core = $('#v-core');
+      if (core) core.style.transform = 'scale(' + (1 + lv * 0.22).toFixed(3) + ')';
+      var viz = $('#v-viz');
+      if (viz) viz.style.setProperty('--lv', lv.toFixed(3));
+      if (!still) requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  }
   App.onVoicePartial = function (text) {
     if (O.mtg) return O.mtg.onPartial(text);
     if (!V) return;
@@ -820,6 +859,7 @@
     O.haptic('tick');
     var d = $('#v-done');
     if (d) d.innerHTML = '<span class="spin"></span>' + (O.S().groqKey ? 'Finishing…' : 'Sending…');
+    var viz = $('#v-viz'); if (viz) viz.classList.add('busy');
     try { A().voiceStop(); } catch (e) { }
   }
   function cancelVoice() { if (!V) return; try { A().voiceCancel(); } catch (e) { } endVoice(); }

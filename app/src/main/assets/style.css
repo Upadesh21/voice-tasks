@@ -295,8 +295,16 @@ textarea.inp { height: auto; min-height: 84px; padding: 10px 12px; line-height: 
 .voice .words { font-size: 22px; line-height: 1.35; margin: 14px 0 6px; min-height: 60px; max-height: 34vh; overflow-y: auto; letter-spacing: -.005em; }
 .voice .words .soft { color: #8D88C2; }
 .voice .note { font-size: 12.5px; color: #8D88C2; }
-.voice .wave { display: flex; align-items: center; justify-content: center; gap: 3px; height: 44px; margin: 10px 0 14px; }
-.voice .wave i { width: 4px; border-radius: 3px; background: #F6F4EF; height: 6px; transition: height .08s linear; }
+.voice .vviz { position: relative; height: 92px; margin: 8px -6px 14px; display: grid; place-items: center; --lv: 0; }
+.voice .vviz canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.voice .vorb { position: relative; width: 58px; height: 58px; display: grid; place-items: center; }
+.voice .vring { position: absolute; inset: -4px; border-radius: 50%; background: conic-gradient(from 0deg, #3EE0C0, #2A6BFF, #CBEF4A, #8FE3D2, #3EE0C0); animation: micspin 3.2s linear infinite; -webkit-mask: radial-gradient(circle, transparent 60%, #000 62%); mask: radial-gradient(circle, transparent 60%, #000 62%); filter: drop-shadow(0 0 calc(6px + var(--lv) * 14px) rgba(62,224,192,.7)); }
+.voice .vrip { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, rgba(62,224,192,.55), rgba(42,107,255,.15) 70%, transparent 72%); animation: micpulse 2.2s ease-out infinite; }
+.voice .vrip.r2 { animation-delay: 1.1s; }
+.voice .vcore { position: relative; width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: radial-gradient(circle at 35% 30%, #22C4AA, #0B8574 60%, #086B5E); box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 6px 18px rgba(11,133,116,.5); transition: transform .08s linear; }
+.voice .vviz.busy .vring { animation-duration: .9s; }
+.voice .vviz.busy .vrip { animation: none; opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .voice .vring, .voice .vrip { animation: none; } }
 .voice .vbtns { display: flex; gap: 10px; }
 .voice .vbtns button { height: 50px; border-radius: 15px; font-size: 15px; font-weight: 600; }
 .voice .vbtns .cancel { flex: 0 0 34%; border: 1px solid #3F3A78; color: #F6F4EF; }
@@ -959,3 +967,4 @@ html.quick .inkpad { visibility: visible; }
 .inkstage.bg-plain { background-image: none; }
 .inkhint { top: 18px; }
 .inkcursor { position: absolute; top: 0; left: 0; display: none; border-radius: 50%; border: 1.5px solid var(--muted); background: rgba(255,255,255,.35); pointer-events: none; }
+@keyframes micspin { to { transform: rotate(360deg); } }
