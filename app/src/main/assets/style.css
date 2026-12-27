@@ -873,7 +873,8 @@ body.dropping::after { content: 'Drop screenshots to make tasks'; position: fixe
 /* ================= page transitions ================= */
 .page.enter { animation: pagein .28s cubic-bezier(.2,.8,.2,1); }
 .kpi.dark { background: var(--navy); border-color: var(--navy); color: #fff; }
-.kpi.dark small, .kpi.dark em, .kpi.dark b span { color: #B9B6D3; }
+.kpi.dark small, .kpi.dark em { color: #B9B6D3; }
+.kpi.dark b { color: #fff; }
 .kpi { border-radius: 5px 16px 16px 16px; }
 @keyframes pagein { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .page.enter, .hero::after, .navsubs, .accbody { animation: none; } }
@@ -908,3 +909,7 @@ html.quickbye .quickcard, html.quickbye .scrim { transition: opacity .2s, transf
 .qbtn svg { width: 18px; height: 18px; }
 .quickcard .mic.qmic { width: 48px; height: 48px; position: relative; flex: none; }
 .qhint { font-size: 11.5px; color: var(--faint); margin: 8px 4px 0; }
+.hacts { display: flex; gap: 8px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+.hacts .chip { flex: none; gap: 6px; }
+.hacts .chip svg { width: 15px; height: 15px; color: var(--link); }
+.hbtns .btn svg { width: 16px; height: 16px; }

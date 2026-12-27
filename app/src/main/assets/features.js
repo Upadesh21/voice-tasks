@@ -459,9 +459,10 @@
     var slipped = O.open().filter(function (t) { return t.due && t.due < O.today0(); }).sort(function (a, b) { return O.carriedDays(b) - O.carriedDays(a); }).slice(0, 5);
     var next = O.open().filter(function (t) { return t.due && t.due >= we && t.due < O.addDays(we, 7); }).sort(O.byDue).slice(0, 6);
     var key = O.dayKey(ws), saved = (O.data.weekly || {})[key];
-    var h = '<div class="sumpill">' + I.sync + esc(O.fmtDay(ws, true)) + ' – ' + esc(O.fmtDay(O.addDays(we, -1), true)) + '</div>' +
-      '<h1 class="title" style="margin-top:12px">' + (doneW.length >= doneP.length ? 'A strong week. ' : 'Your week. ') + '<span data-count="' + doneW.length + '">' + doneW.length + '</span> things done.</h1>';
-    h += '<div class="kpis"><div class="kpi dark"><small>Done</small><b><span data-count="' + doneW.length + '">' + doneW.length + '</span></b><em>' + (doneW.length - doneP.length >= 0 ? '+' : '') + (doneW.length - doneP.length) + ' vs last week</em></div><div class="kpi"><small>Focus</small><b>' + O.fmtDur(focus) + '</b><em>' + (O.focusList ? O.focusList(ws, we).length : 0) + ' sessions</em></div><div class="kpi"><small>Habits</small><b>' + (hs.length ? '<span data-count="' + habitPct + '" data-suf="%">' + habitPct + '%</span>' : '—') + '</b><em>' + (hs.length ? 'of days ticked' : 'no habits yet') + '</em></div><div class="kpi"><small>Slipped</small><b>' + slipped.length + '</b><em>still overdue</em></div></div>';
+    var dd = function (t) { var d = new Date(t); return d.getDate() + ' ' + O.MO[d.getMonth()].slice(0, 3); };
+    var h = '<div class="sumpill">' + I.sync + esc(dd(ws)) + ' – ' + esc(dd(O.addDays(we, -1))) + '</div>' +
+      '<h1 class="title" style="margin-top:12px">' + (doneW.length && doneW.length >= doneP.length ? 'A strong week. ' : 'Your week. ') + '<span data-count="' + doneW.length + '">' + doneW.length + '</span> ' + (doneW.length === 1 ? 'thing' : 'things') + ' done.</h1>';
+    h += '<div class="kpis"><div class="kpi dark"><small>Done</small><b data-count="' + doneW.length + '">' + doneW.length + '</b><em>' + (doneW.length - doneP.length >= 0 ? '+' : '') + (doneW.length - doneP.length) + ' vs last week</em></div><div class="kpi"><small>Focus</small><b>' + O.fmtDur(focus) + '</b><em>' + (O.focusList ? O.focusList(ws, we).length : 0) + ' sessions</em></div><div class="kpi"><small>Habits</small>' + (hs.length ? '<b data-count="' + habitPct + '" data-suf="%">' + habitPct + '%</b>' : '<b>—</b>') + '<em>' + (hs.length ? 'of days ticked' : 'no habits yet') + '</em></div><div class="kpi"><small>Slipped</small><b>' + slipped.length + '</b><em>still overdue</em></div></div>';
     h += '<div class="' + (O.ui.narrow ? 'stack' : 'sumgrid') + '" style="gap:14px"><div class="stack" style="gap:14px">';
     if (saved && saved.text) h += '<div class="sumtext rise">' + esc(saved.text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>') + '<div class="sumlines">' + (saved.wins ? '<div><span class="tag g">Wins</span>' + esc(saved.wins) + '</div>' : '') + (saved.slipped ? '<div><span class="tag o">Slipped</span>' + esc(saved.slipped) + '</div>' : '') + (saved.next ? '<div><span class="tag v">Next week</span>' + esc(saved.next) + '</div>' : '') + '</div><button class="btn small ghost" data-act="weeklyWrite" style="margin-top:8px;color:var(--link)">Write again</button></div>';
     else h += '<div class="sumtext rise" style="color:var(--muted)">' + (O.ui.weeklyBusy ? '<span class="shim">Looking back at your week…</span>' : 'Let Orbit write your week in a few lines. <button class="btn small line" data-act="weeklyWrite" style="margin-left:6px">Write it</button>') + '</div>';
@@ -508,8 +509,8 @@
     if (lateP.length) parts.push(lateP.length + ' to follow up');
     var date = O.WD[now.getDay()] + ', ' + now.getDate() + ' ' + O.MO[now.getMonth()] + (window.BS && s.bsDate !== false ? ' · ' + BS.long(now) : '');
     var h = '<div class="homehead"><div class="grow"><div class="hdate">' + esc(date) + (O.weatherChip ? ' ' + O.weatherChip(true) : '') + '</div><h1 class="title">' + greet + (s.name ? ', ' + esc(s.name.split(' ')[0]) : '') + '.</h1><p class="sub">' + esc(parts.join(' · ')) + '</p></div>' +
-      (narrow ? '' : '<div class="hbtns"><button class="btn line" data-act="search">' + I.search + ' Search</button><button class="btn accent" data-act="planDay">' + I.wand + ' Plan my day</button></div>') + '</div>';
-    if (narrow) h += O.phoneTabs('home');
+      (narrow ? '' : '<div class="hbtns"><button class="btn line" data-act="pickImages" title="Screenshot to tasks (or paste / drop an image)">' + I.cam + '</button><button class="btn line" data-act="meeting">' + I.meet + ' Meeting</button><button class="btn accent" data-act="planDay">' + I.wand + ' Plan my day</button></div>') + '</div>';
+    if (narrow) h += O.phoneTabs('home') + '<div class="hacts"><button class="chip" data-act="planDay">' + I.wand + ' Plan my day</button><button class="chip" data-act="pickImages">' + I.cam + ' Screenshot</button><button class="chip" data-act="meeting">' + I.meet + ' Meeting</button></div>';
     // export reminder
     if (s.exportRemind !== false && Date.now() - (s.lastExport || s.firstRun || Date.now()) > 182 * DAY) h += '<div class="banner violet">' + I.archive + '<span class="grow">It\'s been 6 months: export your history to keep a copy.</span><button data-act="exportHistory">Export</button><button data-act="snoozeExport" aria-label="Later">Later</button></div>';
     // next up
@@ -526,6 +527,9 @@
     if (overdue.length > 3) att.push({ icon: I.sync, urgent: true, title: (overdue.length - 3) + ' more overdue', meta: 'Spread them over your week', act: 'reschedule', label: 'Reschedule' });
     lateP.slice(0, 3).forEach(function (t) { att.push({ icon: I.people, urgent: true, title: t.person + ': ' + t.title, meta: 'Waiting · ' + lateLabel(t).text, act: 'nudge', name: t.person, label: 'Nudge' }); });
     review.forEach(function (r) { att.push({ icon: r.kind === 'mail' ? I.maillabel : r.kind === 'image' ? I.img : I.paste, title: r.title, meta: r.meta, act: 'openReview', id: r.id, label: 'Review' }); });
+    var jt = O.hm(s.journalTime || '21:00'), jToday = (O.data.journal || {})[O.dayKey(O.today0())];
+    if (s.journalOn !== false && now.getHours() * 60 + now.getMinutes() >= jt && !(jToday && jToday.text)) att.push({ icon: I.book, title: 'Write a few lines in your journal', meta: 'How did today go?', act: 'openJournal', label: 'Write' });
+    if (now.getDay() === 0 && !((O.data.weekly || {})[O.dayKey(O.addDays(O.today0(), 0))] || {}).text) att.push({ icon: I.sync, title: 'Sunday weekly review', meta: 'Look back, then plan next week', act: 'go', view: 'weekly', label: 'Open' });
     if (habits().length && O.habitsLeft() && hr >= 18) att.push({ icon: I.flame, title: O.habitsLeft() + ' habit' + (O.habitsLeft() > 1 ? 's' : '') + ' left today', meta: hstat.best.n ? 'Keep your ' + hstat.best.n + '-day streak' : 'Tick them off', act: 'go', view: 'habits', label: 'Open' });
     var attH = att.length ? att.map(function (a, i) {
       return '<div class="arow' + (i === att.length - 1 ? ' last' : '') + '"><span class="aic' + (a.urgent ? ' urgent' : '') + '">' + a.icon + '</span><div class="grow"><b>' + esc(a.title) + '</b><small class="' + (a.urgent ? 'urgent' : '') + '">' + esc(a.meta) + '</small></div><button class="btn small line" data-act="' + a.act + '"' + (a.id ? ' data-id="' + esc(a.id) + '"' : '') + (a.name ? ' data-name="' + esc(a.name) + '"' : '') + (a.view ? ' data-view="' + a.view + '"' : '') + '>' + a.label + '</button></div>';
@@ -756,6 +760,7 @@
       case 'focusTask': O.focusSheet(id); return true;
       case 'snoozeExport': O.S().lastExport = Date.now() - 150 * DAY; O.save(); O.render(); return true;
       case 'meeting': startMeeting(); return true;
+      case 'openJournal': O.ui.habitTab = 'journal'; O.go('habits'); return true;
       case 'pickImages': O.pickImages(); return true;
       case 'addClient': { var nm = prompt('Client name'); if (nm && nm.trim()) { O.ensureClients([nm.trim()]); O.save(); O.render(); } return true; }
       case 'renameClient': { var cl = O.S().clients[+el.getAttribute('data-i')], nn = prompt('Rename client', cl.name); if (nn && nn.trim() && nn.trim() !== cl.name) { var old = cl.name; cl.name = nn.trim(); O.all().forEach(function (t) { if (t.tags && t.tags.indexOf(old) >= 0) { t.tags = t.tags.map(function (g) { return g === old ? cl.name : g; }); t.updated = Date.now(); } }); P.setClients(O.S().clients); O.save(); O.render(); } return true; }
