@@ -65,9 +65,9 @@
     var guess = O.parseLocal ? O.parseLocal(text) : {};
     var n = O.addNote({ raw: text, body: text, title: O.firstWords(text), area: guess && guess.company ? guess.company : (s.notesDefaultArea || null), department: guess && guess.company ? guess.department : null, source: source, seconds: opts.seconds });
     O.haptic('success');
-    var canTidy = s.notesTidy !== 'off' && (s.apiKey || s.groqKey) && O.online();
+    var canTidy = s.notesTidy !== 'off' && O.hasAI() && O.online();
     if (canTidy) O.ui.tidying = n.id;
-    else if (s.notesTidy !== 'off') O.updateNote(n.id, { tidyError: !(s.apiKey || s.groqKey) ? 'nokey' : 'offline' });
+    else if (s.notesTidy !== 'off') O.updateNote(n.id, { tidyError: !O.hasAI() ? 'nokey' : 'offline' });
     if (O.ui.view !== 'notes') {
       O.toast('Note saved' + (canTidy ? ' · tidying…' : ''), { action: 'Open', onAction: function () { O.openNote(n.id); } });
     } else { O.ui.noteSel = n.id; }
@@ -242,7 +242,7 @@
   function noteToTasks(id) {
     var n = O.note(id); if (!n) return;
     var s = O.S();
-    if (!(s.apiKey || s.groqKey) || !O.online()) { noteToTask(id, null); return; }
+    if (!O.hasAI() || !O.online()) { noteToTask(id, null); return; }
     var body = plain(n.body) + (n.raw && plain(n.raw) !== plain(n.body) ? '\nOriginal words: ' + n.raw : '');
     O.reviewTasks(n.title + '. ' + plain(n.body), {
       noteId: id, title: 'Tasks from this note',
@@ -305,7 +305,7 @@
       }
     });
     var s = O.S();
-    if ((s.apiKey || s.groqKey) && O.online()) {
+    if (O.hasAI() && O.online()) {
       st.busy = true; draw();
       O.organize('Make ONE task from this part of my note' + (line ? '' : ' (the main action in it)') + '. Put useful context from the note in notes.\n' + (line ? 'Line: ' + line + '\nWhole note, for context: ' + trim(plain(n.body), 900) : src), 'text').then(function (res) {
         st.busy = false;
@@ -651,7 +651,7 @@
       text = '<div class="sumtext rise">' + mdBold(saved.text) +
         ((saved.wins || saved.slipped || saved.tomorrow) ? '<div class="sumlines">' + (saved.wins ? '<div><span class="tag g">Wins</span>' + esc(saved.wins) + '</div>' : '') + (saved.slipped ? '<div><span class="tag o">Slipped</span>' + esc(saved.slipped) + '</div>' : '') + (saved.tomorrow ? '<div><span class="tag v">Tomorrow first</span>' + esc(saved.tomorrow) + '</div>' : '') + '</div>' : '') +
         (isToday ? '<button class="btn small ghost" data-act="writeSummary" style="margin-top:8px;color:var(--link)">Write again</button>' : '') + '</div>';
-    } else if (isToday) text = '<div class="sumtext rise" style="color:var(--muted)">' + (s.apiKey || s.groqKey ? 'Your summary is written in the evening, or when you ask.' + ' <button class="btn small line" data-act="writeSummary" style="margin-left:6px">Write it now</button>' : 'Add a Gemini or Groq key in Settings to get a written summary.') + '</div>';
+    } else if (isToday) text = '<div class="sumtext rise" style="color:var(--muted)">' + (O.hasAI() ? 'Your summary is written in the evening, or when you ask.' + ' <button class="btn small line" data-act="writeSummary" style="margin-left:6px">Write it now</button>' : 'Add a Gemini or Groq key in Settings to get a written summary.') + '</div>';
     else text = '<div class="sumtext rise" style="color:var(--muted)">No written summary for this day.</div>';
     var wline = isToday && O.weatherTomorrowLine() ? '<div class="sumwx">' + wxIcon(O.wx(wx().data.daily.weather_code[1], 1).icon, 18) + '<span>Tomorrow in ' + esc(wx().name || s.city) + ': ' + esc(O.weatherTomorrowLine()) + '</span></div>' : '';
     // charts
@@ -724,7 +724,7 @@
       case 'newNoteVoice': O.startVoice('note'); return true;
       case 'focus': O.focusSheet(null); return true;
       case 'openFocus': openFocus(); return true;
-      case 'setv': { var k = el.getAttribute('data-key'), v = el.getAttribute('data-v'); O.S()[k] = v; O.save(); if (k === 'units') { O.weather = null; try { localStorage.removeItem('orbit-wx'); } catch (x) { } refreshWeather(true); } O.render(); return true; }
+      case 'setv': { var k = el.getAttribute('data-key'), v = el.getAttribute('data-v'); if (/^\d+$/.test(v)) v = +v; O.S()[k] = v; O.S().settingsAt = Date.now(); O.save(); if (k === 'units') { O.weather = null; try { localStorage.removeItem('orbit-wx'); } catch (x) { } refreshWeather(true); } O.render(); return true; }
       case 'exportNotes': exportNotes(); return true;
     }
     return false;

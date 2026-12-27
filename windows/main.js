@@ -151,7 +151,7 @@ let focusTimer = null;
 function backupDir() { const d = path.join(app.getPath('documents'), 'Orbit'); fs.mkdirSync(d, { recursive: true }); return d; }
 function stripKeys(json) {
   const o = JSON.parse(json);
-  if (o.settings) { o.settings.apiKey = ''; o.settings.groqKey = ''; delete o.settings.syncPeers; delete o.settings.syncSecret; }
+  if (o.settings) { o.settings.apiKey = ''; o.settings.groqKey = ''; o.settings.cerebrasKey = ''; o.settings.mistralKey = ''; delete o.settings.syncPeers; delete o.settings.syncSecret; delete o.settings.googleSecret; delete o.settings.driveKey; }
   return JSON.stringify(o, null, 1);
 }
 function backupNow() {

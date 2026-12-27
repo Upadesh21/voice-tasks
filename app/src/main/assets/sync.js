@@ -7,7 +7,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   function has(fn) { try { return typeof A()[fn] === 'function'; } catch (e) { return false; } }
 
-  var SYNC_KEYS = ['areas', 'fixes', 'context', 'contextName', 'contextTerms', 'defaultEarly', 'defaultTime', 'summaryTime', 'summaryOn', 'quietOn', 'quietStart', 'quietEnd',
+  var SYNC_KEYS = ['clients', 'providers', 'startView', 'journalOn', 'journalTime', 'focusGoal', 'maxPerDay', 'dayEnd', 'gmailLabel', 'gmailOn', 'driveBackup', 'areas', 'fixes', 'context', 'contextName', 'contextTerms', 'defaultEarly', 'defaultTime', 'summaryTime', 'summaryOn', 'quietOn', 'quietStart', 'quietEnd',
     'carryOver', 'lang', 'name', 'notesFont', 'notesPaper', 'notesSize', 'notesTint', 'notesTidy', 'notesKeepRaw', 'notesMicNote', 'notesDefaultArea', 'city', 'units', 'cityGeo',
     'focusMins', 'focusBreaks', 'focusQuiet', 'focusRounds', 'areasOpen'];
   function subset(s) { var o = {}; SYNC_KEYS.forEach(function (k) { if (k in s) o[k] = s[k]; }); return o; }
@@ -18,7 +18,7 @@
   // ---- track when shared settings / keys change locally ----
   var lastSub = null, lastKeys = null, merging = false;
   function track() {
-    var s = O.S(), sub = JSON.stringify(subset(s)), keys = (s.apiKey || '') + '|' + (s.groqKey || '');
+    var s = O.S(), sub = JSON.stringify(subset(s)), keys = (s.apiKey || '') + '|' + (s.groqKey || '') + '|' + (s.cerebrasKey || '') + '|' + (s.mistralKey || '');
     if (lastSub !== null && sub !== lastSub && !merging) s.settingsAt = Date.now();
     if (lastKeys !== null && keys !== lastKeys && !merging) s.keysAt = Date.now();
     lastSub = sub; lastKeys = keys;
@@ -39,9 +39,9 @@
   // ---- payload & merge ----
   O.syncPayload = function (withKeys) {
     var s = O.S(), me = info();
-    var p = { v: 1, id: me.id, name: me.name, ips: me.ips || [], at: Date.now(), tasks: O.data.tasks, notes: O.data.notes || [], focus: O.data.focus || [], summaries: O.data.summaries || {},
+    var p = { v: 1, id: me.id, name: me.name, ips: me.ips || [], at: Date.now(), tasks: O.data.tasks, notes: O.data.notes || [], focus: O.data.focus || [], summaries: O.data.summaries || {}, habits: O.data.habits || [], checklists: O.data.checklists || [], runs: O.data.runs || [], journal: O.data.journal || {}, weekly: O.data.weekly || {},
       settings: subset(s), settingsAt: s.settingsAt || 0 };
-    if (withKeys && (s.apiKey || s.groqKey)) p.keys = { apiKey: s.apiKey || '', groqKey: s.groqKey || '', at: s.keysAt || 0 };
+    if (withKeys && (s.apiKey || s.groqKey || s.cerebrasKey || s.mistralKey)) p.keys = { apiKey: s.apiKey || '', groqKey: s.groqKey || '', cerebrasKey: s.cerebrasKey || '', mistralKey: s.mistralKey || '', at: s.keysAt || 0 };
     return p;
   };
   function mergeList(local, remote) {
@@ -65,6 +65,13 @@
       d.focus = d.focus || [];
       var fids = {}; d.focus.forEach(function (f) { fids[f.id] = 1; });
       (p.focus || []).forEach(function (f) { if (f && f.id && !fids[f.id]) { d.focus.push(f); changed++; } });
+      d.habits = d.habits || []; changed += mergeList(d.habits, p.habits);
+      d.checklists = d.checklists || []; changed += mergeList(d.checklists, p.checklists);
+      d.runs = d.runs || []; changed += mergeList(d.runs, p.runs);
+      ['journal', 'weekly'].forEach(function (key) {
+        d[key] = d[key] || {};
+        Object.keys(p[key] || {}).forEach(function (k) { var r = p[key][k], l = d[key][k]; if (r && (!l || (r.updated || r.at || 0) > (l.updated || l.at || 0))) { d[key][k] = r; changed++; } });
+      });
       Object.keys(p.summaries || {}).forEach(function (k) { var r = p.summaries[k], l = d.summaries[k]; if (r && (!l || (r.at || 0) > (l.at || 0))) { d.summaries[k] = r; changed++; } });
       if ((p.settingsAt || 0) > (s.settingsAt || 0) && p.settings) {
         Object.keys(p.settings).forEach(function (k) { if (SYNC_KEYS.indexOf(k) >= 0) s[k] = p.settings[k]; });
@@ -75,6 +82,8 @@
       if (p.keys && ((p.keys.at || 0) > (s.keysAt || 0) || (!s.apiKey && !s.groqKey))) {
         if (p.keys.apiKey && p.keys.apiKey !== s.apiKey) { s.apiKey = p.keys.apiKey; s.models = []; s.model = ''; changed++; }
         if (p.keys.groqKey && p.keys.groqKey !== s.groqKey) { s.groqKey = p.keys.groqKey; changed++; }
+        if (p.keys.cerebrasKey && p.keys.cerebrasKey !== s.cerebrasKey) { s.cerebrasKey = p.keys.cerebrasKey; changed++; }
+        if (p.keys.mistralKey && p.keys.mistralKey !== s.mistralKey) { s.mistralKey = p.keys.mistralKey; changed++; }
         s.keysAt = Math.max(s.keysAt || 0, p.keys.at || 0);
       }
       track();

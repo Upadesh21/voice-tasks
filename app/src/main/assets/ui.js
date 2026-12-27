@@ -38,17 +38,19 @@
     top.innerHTML = '<button class="iconbtn" data-act="menu" aria-label="Menu">' + I.menu + '</button>' + syncChip() + '<span style="display:flex;gap:2px"><button class="iconbtn" data-act="focus" aria-label="Start focus">' + I.focus.replace(/16/g, '19') + '</button><button class="iconbtn" data-act="search" aria-label="Search">' + I.search + '</button></span>';
     var key = O.ui.view + '|' + (O.ui.area || '') + '|' + (O.ui.sub || '');
     var keep = key === lastView ? sc.scrollTop : 0;
-    var v = O.ui.area ? O.renderArea() : O.ui.view === 'notes' ? O.renderNotes() : O.ui.view === 'inbox' ? O.renderInbox() : O.ui.view === 'upcoming' ? O.renderUpcoming() : O.ui.view === 'summary' ? O.renderSummary() :
+    O.views = O.views || {};
+    var v = O.ui.area ? O.renderArea() : O.views[O.ui.view] ? O.views[O.ui.view]() : O.ui.view === 'notes' ? O.renderNotes() : O.ui.view === 'inbox' ? O.renderInbox() : O.ui.view === 'upcoming' ? O.renderUpcoming() : O.ui.view === 'summary' ? O.renderSummary() :
       O.ui.view === 'dictionary' ? O.renderDictionary() : O.ui.view === 'settings' ? O.renderSettings() : O.renderToday();
-    var head = O.ui.narrow ? '' : '<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:' + (O.ui.view === 'today' && !O.ui.area ? '-34px' : '14px') + '">' +
+    var head = O.ui.narrow || (O.ui.view === 'home' && !O.ui.area) ? '' : '<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:' + (O.ui.view === 'today' && !O.ui.area ? '-34px' : '14px') + '">' +
       (O.weatherChip ? O.weatherChip(false) : '') + '<button class="searchbtn" data-act="focus" title="Start a focus session">' + I.focus + 'Focus</button><button class="searchbtn" data-act="search">' + I.search + 'Search<span class="kbd">Ctrl K</span></button>' + syncChip() + '</div>';
-    page.className = 'page' + (['summary', 'settings', 'dictionary', 'notes'].indexOf(O.ui.view) >= 0 && !O.ui.area ? ' wide' : '');
+    page.className = 'page' + (['summary', 'settings', 'dictionary', 'notes', 'home', 'people', 'habits', 'weekly', 'checklists', 'meeting', 'client'].indexOf(O.ui.view) >= 0 && !O.ui.area ? ' wide' : '') + (O.ui.view === 'home' && !O.ui.area ? ' homepage' : '') + (key !== lastView ? ' enter' : '');
     page.innerHTML = head + v;
     var pillHost = $('#focuspillhost');
     if (!pillHost) { pillHost = document.createElement('div'); pillHost.id = 'focuspillhost'; $('#capture').insertBefore(pillHost, $('#capture').firstChild); }
     pillHost.innerHTML = O.focusPill ? O.focusPill() : '';
     var cb = $('#capbar'); if (cb) cb.classList.toggle('onnotes', O.ui.view === 'notes');
     if (key !== lastView) { sc.scrollTop = 0; lastView = key; } else sc.scrollTop = keep;
+    (O.afterRender || []).forEach(function (f) { try { f(); } catch (e) { } });
     var dq = $('#dictq');
     if (dq && O.ui.dictFocus) { dq.focus(); dq.setSelectionRange(dq.value.length, dq.value.length); }
   };
@@ -81,6 +83,8 @@
   // ---------- toast & undo ----------
   var toastTimer = null;
   O.openTaskById = function (id) { openTask(id); };
+  O.closeDrawer = function () { closeDrawer(); };
+  O.editKey = function (k) { editKey(k); };
   O.toast = function (msg, opts) {
     opts = opts || {};
     var old = $('.toast');
@@ -538,12 +542,13 @@
     var words = text.trim().split(/\s+/).length;
     return parsed.length === 1 && !!parsed[0].company && words <= 14 && !/[\u0900-\u097F]/.test(text) && !P.looksLikeCommand(text) && /^[\x00-\x7F]*$/.test(text);
   }
-  function hasKeys() { var s = O.S(); return !!(s.apiKey || s.groqKey); }
+  function hasKeys() { return O.hasAI(); }
 
   O.submitText = function (text, source, opts) {
     opts = opts || {};
     text = String(text || '').trim();
     if (!text) return;
+    if (/^https:\/\/docs\.google\.com\/document\/d\/\S+$/.test(text) && O.docLinkToNote && O.docLinkToNote(text)) return;
     var mode = opts.mode || (source === 'share' ? 'share' : 'text');
     var parsed = O.splitLocal(text);
     if (mode === 'share' || mode === 'dump') return reviewFlow(text, mode, source, parsed, opts);
@@ -591,7 +596,7 @@
   function applyAITasks(ids, res, text, source, snap) {
     var tasks = res.tasks, newIds = [];
     tasks.forEach(function (nt, i) {
-      var patch = { title: nt.title, company: nt.company, department: nt.department, due: nt.due, hasTime: nt.hasTime, notes: nt.notes || '', priority: nt.priority, repeat: nt.repeat, person: nt.person, minutes: nt.minutes, inbox: !nt.confident || (!nt.due && !nt.company), original: text };
+      var patch = { title: nt.title, company: nt.company, department: nt.department, due: nt.due, hasTime: nt.hasTime, notes: nt.notes || '', priority: nt.priority, repeat: nt.repeat, person: nt.person, minutes: nt.minutes, tags: nt.tags || [], waiting: !!nt.waiting, inbox: !nt.confident || (!nt.due && !nt.company), original: text };
       if (i < ids.length) { O.update(ids[i], patch); newIds.push(ids[i]); }
       else { var nid = O.addTasks([Object.assign({}, patch)], source)[0]; newIds.push(nid); snap.extra.push(nid); }
     });
@@ -680,7 +685,8 @@
       var h = '';
       if (mode === 'share') h += '<div class="label" style="margin-bottom:8px">What you shared</div><div class="shared">' + esc(text) + '</div>';
       else if (opts.seconds) h += '<div class="banner violet" style="margin-top:0">' + I.spark + '<span class="grow">' + Math.floor(opts.seconds / 60) + ' min ' + (opts.seconds % 60) + ' s of talking' + (state.tasks ? ' → ' + state.tasks.length + ' task' + (state.tasks.length === 1 ? '' : 's') : '') + '</span></div>';
-      if (mode === 'dump' && !opts.noteId) h += '<div style="font-size:12.5px;color:var(--muted);margin-top:12px;line-height:1.5">Heard: “' + esc(trim(text, 400)) + '”</div>';
+      if (opts.headHtml) h += opts.headHtml;
+      if (mode === 'dump' && !opts.noteId && !opts.headHtml) h += '<div style="font-size:12.5px;color:var(--muted);margin-top:12px;line-height:1.5">Heard: “' + esc(trim(text, 400)) + '”</div>';
       if (opts.noteId) h += '<div style="font-size:12.5px;color:var(--muted);line-height:1.5">' + (state.busy ? 'Reading your note…' : 'Untick anything you don\'t want. Each task stays linked to the note.') + '</div>';
       if (state.busy) h += '<div class="aicard shim" style="margin-top:14px;color:var(--muted)">' + (mode === 'share' ? 'Refining it into a clear task…' : 'Splitting it into tasks…') + '</div>';
       else {
@@ -706,7 +712,7 @@
     sc.addEventListener('click', function (e) {
       var b = e.target.closest('button');
       if (!b) return;
-      if (b.hasAttribute('data-close')) return O.closeSheet();
+      if (b.hasAttribute('data-close')) { if (opts.onSkip && !state.busy) opts.onSkip(); return O.closeSheet(); }
       if (b.hasAttribute('data-rv-toggle')) { var t = state.tasks[+b.getAttribute('data-rv-toggle')]; t.off = !t.off; draw(); return; }
       if (b.hasAttribute('data-rv-area')) {
         var tk = state.tasks[+b.getAttribute('data-rv-area')], names = O.S().areas.map(function (a) { return a.name; });
@@ -721,6 +727,7 @@
           if (mode === 'share') x.notes = (t.notes ? t.notes + '\n\n' : '') + 'Original message:\n' + text;
           x.inbox = !x.due && !x.company;
           if (opts.noteId) x.noteId = opts.noteId;
+          if (opts.extra) Object.assign(x, opts.extra(t));
           return x;
         });
         var ids = O.addTasks(add, source);
@@ -753,7 +760,7 @@
   // ---------- voice ----------
   var V = null; // current recording state
   function startVoice(mode) {
-    if (V) return;
+    if (V || O.mtg) return;
     var s = O.S();
     if (!s.groqKey && !s.apiKey) {
       O.toast('Add a free Groq or Gemini key to use voice', { action: 'Add key', onAction: function () { O.go('settings'); editKey('groq'); } });
@@ -765,8 +772,8 @@
     V = { mode: mode || 'task', started: 0, text: '', levels: [], stopping: false };
     var el = document.createElement('div');
     el.className = 'voice';
-    el.innerHTML = '<div class="vp" role="dialog" aria-label="Listening"><div class="vtop"><span class="rec"><i></i><span id="v-time">Starting…</span></span><span>' + (V.mode === 'dump' ? 'Brain dump · talk freely' : V.mode === 'note' ? 'New note · talk freely' : V.mode === 'append' ? 'Adding to your note' : (s.groqKey ? 'Groq Whisper · live' : 'Gemini')) + '</span></div>' +
-      '<div class="words" id="v-words"><span class="soft">' + (V.mode === 'dump' ? 'Say everything on your mind. Orbit will split it into tasks.' : V.mode === 'note' ? 'Say your idea. Orbit gives it a title and keeps your words.' : V.mode === 'append' ? 'Say what to add.' : 'Listening… say a task, or several.') + '</span></div>' +
+    el.innerHTML = '<div class="vp" role="dialog" aria-label="Listening"><div class="vtop"><span class="rec"><i></i><span id="v-time">Starting…</span></span><span>' + (V.mode === 'dump' ? 'Brain dump · talk freely' : V.mode === 'note' ? 'New note · talk freely' : V.mode === 'append' ? 'Adding to your note' : V.mode === 'journal' ? 'Journal · talk freely' : (s.groqKey ? 'Groq Whisper · live' : 'Gemini')) + '</span></div>' +
+      '<div class="words" id="v-words"><span class="soft">' + (V.mode === 'dump' ? 'Say everything on your mind. Orbit will split it into tasks.' : V.mode === 'note' ? 'Say your idea. Orbit gives it a title and keeps your words.' : V.mode === 'append' ? 'Say what to add.' : V.mode === 'journal' ? 'How was your day? What\'s on your mind?' : 'Listening… say a task, or several.') + '</span></div>' +
       '<div class="note" id="v-note">Take your time. Pause as long as you like.</div>' +
       '<div class="wave" id="v-wave">' + new Array(28).join('<i></i>') + '</div>' +
       '<div class="vbtns"><button class="cancel" id="v-cancel">Cancel</button><button class="done" id="v-done">' + svgCheck() + 'Done</button></div></div>';
@@ -778,6 +785,7 @@
   function svgCheck() { return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'; }
   var voiceTick = null;
   App.onVoiceStarted = function () {
+    if (O.mtg) return O.mtg.onStarted();
     if (!V) { try { A().voiceCancel(); } catch (e) { } return; }
     V.started = Date.now();
     clearInterval(voiceTick);
@@ -789,6 +797,7 @@
     }, 250);
   };
   App.onVoiceLevel = function (l) {
+    if (O.mtg) return O.mtg.onLevel(l);
     if (!V) return;
     V.levels.push(l);
     if (V.levels.length > 27) V.levels.shift();
@@ -799,6 +808,7 @@
     }
   };
   App.onVoicePartial = function (text) {
+    if (O.mtg) return O.mtg.onPartial(text);
     if (!V) return;
     V.text = text;
     var w = $('#v-words');
@@ -816,6 +826,7 @@
   function endVoice() { clearInterval(voiceTick); var el = $('.voice'); if (el) el.remove(); var mode = V && V.mode; V = null; return mode; }
 
   App.onVoiceDone = function (ok, text, error) {
+    if (O.mtg) return O.mtg.onDone(ok, text, error);
     if (!V) return;
     var seconds = V.started ? Math.round((Date.now() - V.started) / 1000) : 0;
     var mode = endVoice();
@@ -827,9 +838,9 @@
     if (!O.S().apiKey) { O.toast(error === 'nokey' ? 'Voice needs a Groq or Gemini key' : 'Groq: ' + error, { ms: 4000 }); return; }
     O.ui.aiNote = 'Groq ' + (error === 'nokey' ? 'isn\'t set up' : 'didn\'t answer') + ', so Gemini is listening to your recording…';
     O.render();
-    O.audioToTasks('last', mode === 'note' || mode === 'append' ? 'dump' : mode).then(function (res) {
+    O.audioToTasks('last', mode === 'note' || mode === 'append' || mode === 'journal' ? 'dump' : mode).then(function (res) {
       O.ui.aiNote = '';
-      if ((mode === 'note' || mode === 'append') && res.ok && res.transcript) { if (mode === 'append') O.voiceAppend(res.transcript); else O.createNote(res.transcript, 'voice', { seconds: seconds }); return; }
+      if ((mode === 'note' || mode === 'append' || mode === 'journal') && res.ok && res.transcript) { if (mode === 'journal') O.journalAppend(res.transcript); else if (mode === 'append') O.voiceAppend(res.transcript); else O.createNote(res.transcript, 'voice', { seconds: seconds }); return; }
       if (!res.ok) {
         if (res.kind === 'offline') return queueRecording();
         queueRecording(true);
@@ -842,6 +853,7 @@
   function voiceText(text, mode, seconds) {
     if (mode === 'note') return O.createNote(text, 'voice', { seconds: seconds });
     if (mode === 'append') return O.voiceAppend(text);
+    if (mode === 'journal') return O.journalAppend(text);
     if (mode === 'dump' || seconds > 75) return O.submitText(text, 'voice', { mode: 'dump', seconds: seconds });
     O.submitText(text, 'voice');
   }
@@ -1167,14 +1179,14 @@
     try {
       var d = JSON.parse(text);
       if (!d || !Array.isArray(d.tasks)) throw new Error('not an Orbit backup');
-      var keep = { apiKey: O.S().apiKey, groqKey: O.S().groqKey };
+      var keep = { apiKey: O.S().apiKey, groqKey: O.S().groqKey, cerebrasKey: O.S().cerebrasKey, mistralKey: O.S().mistralKey, syncPeers: O.S().syncPeers };
       var have = {};
       O.data.tasks.forEach(function (t) { have[t.id] = t; });
       var added = 0;
       d.tasks.forEach(function (t) { if (!t || !t.id) return; if (!have[t.id] || (t.updated || 0) > (have[t.id].updated || 0)) { if (!have[t.id]) added++; have[t.id] = t; } });
       O.data.tasks = Object.keys(have).map(function (k) { return have[k]; });
-      if (d.settings) { Object.keys(d.settings).forEach(function (k) { if (k !== 'apiKey' && k !== 'groqKey' && k !== 'setupDone') O.S()[k] = d.settings[k]; }); }
-      O.S().apiKey = keep.apiKey; O.S().groqKey = keep.groqKey;
+      if (d.settings) { Object.keys(d.settings).forEach(function (k) { if (['apiKey', 'groqKey', 'cerebrasKey', 'mistralKey', 'syncPeers', 'setupDone'].indexOf(k) < 0) O.S()[k] = d.settings[k]; }); }
+      Object.keys(keep).forEach(function (k) { if (keep[k] != null) O.S()[k] = keep[k]; });
       O.data = O.migrate(O.data);
       O.applySettings(); O.save(); O.render();
       O.toast('Imported · ' + added + ' new task' + (added === 1 ? '' : 's'), { tick: true });
@@ -1477,7 +1489,7 @@
       } break;
       case 'battery': try { A().openBatterySettings(); } catch (x) { } break;
       case 'backupNow': { var r = 'ok'; try { r = A().backupNow(); } catch (x) { } O.toast(r === 'ok' ? 'Backed up to Downloads/Orbit' : 'Backup failed: ' + r); O.render(); } break;
-      case 'exportData': { var copy = O.clone(O.data); copy.settings.apiKey = ''; copy.settings.groqKey = ''; exportKind = 'data'; try { A().exportFile('orbit-backup-' + O.dayKey() + '.json', 'application/json', JSON.stringify(copy, null, 1)); } catch (x) { } } break;
+      case 'exportData': { var copy = O.clone(O.data); copy.settings.apiKey = ''; copy.settings.groqKey = ''; copy.settings.cerebrasKey = ''; copy.settings.mistralKey = ''; delete copy.settings.syncPeers; delete copy.settings.googleSecret; delete copy.settings.driveKey; O.S().lastExport = Date.now(); O.save(); exportKind = 'data'; try { A().exportFile('orbit-backup-' + O.dayKey() + '.json', 'application/json', JSON.stringify(copy, null, 1)); } catch (x) { } } break;
       case 'importData': importMode = 'backup'; try { A().importData(); } catch (x) { } break;
       case 'rerunSetup': O.ui.setup = true; O.ui.setupStep = 0; O.ui.keyTest = {}; O.render(); break;
       case 'openUrl': try { A().openUrl(el.getAttribute('data-url')); } catch (x) { } break;
@@ -1681,6 +1693,8 @@
   function start() {
     O.load();
     O.applyTheme();
+    O.ui.view = O.S().startView === 'today' ? 'today' : 'home';
+    if (location.hash === '#quick') O.ui.quick = true;
     root = $('#app');
     bindGlobal();
     measure();

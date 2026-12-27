@@ -70,7 +70,7 @@ final class Backup {
         try {
             JSONObject copy = new JSONObject(root.toString());
             JSONObject s = copy.optJSONObject("settings");
-            if (s != null) { s.put("apiKey", ""); s.put("groqKey", ""); s.remove("syncSecret"); s.remove("syncPeers"); }
+            if (s != null) { s.put("apiKey", ""); s.put("groqKey", ""); s.put("cerebrasKey", ""); s.put("mistralKey", ""); s.remove("googleSecret"); s.remove("driveKey"); s.remove("syncSecret"); s.remove("syncPeers"); }
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
             v.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");

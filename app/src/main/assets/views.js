@@ -92,9 +92,16 @@
       return '<button class="nav' + (on ? ' on' : '') + '" data-act="go" data-view="' + view + '">' + icon + '<span class="lab">' + label + '</span>' + (extra || (n != null && n !== 0 ? '<span class="n">' + n + '</span>' : '')) + '</button>';
     }
     var h = '<div class="brand">' + O.logo(30, 'var(--ink)') + '<b>Orbit</b></div>';
-    h += nav('inbox', I.inbox, 'Inbox', c.inbox) + nav('today', I.today, 'Today', c.today) + nav('upcoming', I.upcoming, 'Upcoming', c.upcoming);
-    h += nav('notes', I.notes, 'Notes', O.notes ? O.notes().length || null : null);
-    h += nav('summary', I.summary, 'Summary', null, s.summaryOn ? '<span class="pill">' + esc(O.fmtShortTime(O.atMinutes(Date.now(), hm(s.summaryTime)))) + '</span>' : '');
+    var people = O.peopleCounts ? O.peopleCounts() : 0;
+    h += nav('home', I.home, 'Home') + nav('today', I.today, 'Today', c.today) + nav('inbox', I.inbox, 'Inbox', c.inbox) + nav('upcoming', I.upcoming, 'Upcoming', c.upcoming);
+    h += nav('people', I.people, 'People', people || null) + nav('habits', I.flame, 'Habits', O.habitsLeft ? O.habitsLeft() || null : null);
+    h += nav('notes', I.notes, 'Notes', O.notes ? O.notes().length || null : null) + nav('checklists', I.listck, 'Checklists');
+    h += nav('summary', I.summary, 'Summary', null, s.summaryOn ? '<span class="pill">' + esc(O.fmtShortTime(O.atMinutes(Date.now(), hm(s.summaryTime)))) + '</span>' : '') + nav('weekly', I.sync, 'Weekly review');
+    var cl = O.clientCounts ? O.clientCounts() : [];
+    if (cl.length) {
+      h += '<div class="sidelabel">Clients</div>';
+      cl.slice(0, 8).forEach(function (x) { h += '<button class="nav navclient' + (u.view === 'client' && u.client === x.name ? ' on' : '') + '" data-act="client" data-name="' + esc(x.name) + '"><span class="cdot" style="background:' + esc(x.color) + '"></span><span class="lab">' + esc(x.name) + '</span>' + (x.n ? '<span class="n">' + x.n + '</span>' : '') + '</button>'; });
+    }
     h += '<div class="sidelabel">Areas</div>';
     // Areas collapse and expand with the arrow. Closed by default (except the one you're in); Orbit remembers.
     var openMap = s.areasOpen || {};
@@ -126,7 +133,9 @@
     if (carried && !opts.timeOnly) whenTxt = O.fmtDay(t.due) + (O.hasTime(t) ? ' ' + O.fmtTime(t.due) : '');
     if (whenTxt || !t.done) meta.push('<button class="time' + (carried ? ' over' : '') + '" data-act="time">' + esc(whenTxt || (opts.timeOnly ? 'Set time' : 'Set date')) + '</button>');
     if (t.company) meta.push('<span>' + esc(O.areaLabel(t)) + '</span>');
-    if (t.person) meta.push('<span>@' + esc(t.person) + '</span>');
+    if (t.person) meta.push(t.waiting && !t.done ? '<span class="badge wait">Waiting on ' + esc(t.person) + '</span>' : '<span>@' + esc(t.person) + '</span>');
+    (t.tags || []).forEach(function (g) { meta.push('<span class="ctag">#' + esc(g) + '</span>'); });
+    if (t.mailId) meta.push('<span class="badge src">' + I.maillabel.replace(/18/g, '12') + ' email</span>');
     if (t.repeat) meta.push('<span title="Repeats">' + I.repeat + ' ' + esc(P.repeatLabel ? P.repeatLabel(t.repeat) : 'Repeats') + '</span>');
     if (carried) meta.push('<span class="badge carried">' + (O.carriedDays(t) > 1 ? 'Carried over ' + O.carriedDays(t) + ' days' : 'Carried over') + '</span>');
     if (t.priority && !t.done) meta.push('<span class="badge urgent">Urgent</span>');
@@ -216,9 +225,8 @@
     return O.all().filter(function (t) { return t.done && t.doneAt >= from; }).length;
   }
   function tabs(on, c) {
-    return '<div class="tabs"><button class="tab' + (on === 'today' ? ' on' : '') + '" data-act="go" data-view="today">Today · ' + c.today + '</button>' +
+    return '<div class="tabs"><button class="tab' + (on === 'home' ? ' on' : '') + '" data-act="go" data-view="home">Home</button><button class="tab' + (on === 'today' ? ' on' : '') + '" data-act="go" data-view="today">Today · ' + c.today + '</button>' +
       '<button class="tab' + (on === 'inbox' ? ' on' : '') + '" data-act="go" data-view="inbox">Inbox' + (c.inbox ? ' · ' + c.inbox : '') + '</button>' +
-      '<button class="tab' + (on === 'upcoming' ? ' on' : '') + '" data-act="go" data-view="upcoming">Upcoming' + (c.upcoming ? ' · ' + c.upcoming : '') + '</button>' +
       '<button class="tab' + (on === 'notes' ? ' on' : '') + '" data-act="go" data-view="notes">Notes' + (O.notes && O.notes().length ? ' · ' + O.notes().length : '') + '</button></div>';
   }
   O.phoneTabs = function (on) { return tabs(on, O.counts()); };
@@ -288,7 +296,7 @@
     var text = saved && saved.text ? mdBold(saved.text) : '';
     var write = O.ui.summaryBusy ? '<div class="sumtext shim" style="color:var(--muted)">Writing your summary…</div>' :
       text ? '<div class="sumtext rise">' + text + '</div>' :
-      '<div class="sumtext rise" style="color:var(--muted)">' + (s.apiKey || s.groqKey ? 'Your summary is written automatically when you open this page in the evening.' : 'Add a Gemini or Groq key in Settings to get a written summary.') + (s.apiKey || s.groqKey ? ' <button class="btn small line" data-act="writeSummary" style="margin-left:6px">Write it now</button>' : '') + '</div>';
+      '<div class="sumtext rise" style="color:var(--muted)">' + (O.hasAI() ? 'Your summary is written automatically when you open this page in the evening.' : 'Add a Gemini or Groq key in Settings to get a written summary.') + (O.hasAI() ? ' <button class="btn small line" data-act="writeSummary" style="margin-left:6px">Write it now</button>' : '') + '</div>';
     var doneList = O.all().filter(function (t) { return t.done && t.doneAt >= O.today0(); });
     var openList = O.open().filter(function (t) { return t.due && t.due < O.today1(); }).sort(O.byDue);
     var dl = doneList.map(function (t) { return '<div class="lrow"><span class="tick" style="background:' + esc(O.color(t.company)) + '">' + I.check + '</span><div style="min-width:0"><div>' + esc(t.title) + '</div><div style="font-size:11.5px;color:var(--faint)">' + esc(O.areaLabel(t)) + '</div></div></div>'; }).join('') || '<div class="lrow" style="color:var(--faint)">Nothing finished yet</div>';

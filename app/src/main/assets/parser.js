@@ -443,8 +443,21 @@
   // ---------- typing shortcuts: #company #department @person ! ----------
   var CO_ALIAS = { orderq: 'OrderQ', oq: 'OrderQ', order: 'OrderQ', screenq: 'ScreenQ', sq: 'ScreenQ', screen: 'ScreenQ', esrijana: 'eSrijana', srijana: 'eSrijana', es: 'eSrijana', personal: 'Personal', home: 'Personal', me: 'Personal' };
   var DEPT_ALIAS = { app: 'Mobile App', mobile: 'Mobile App', mobileapp: 'Mobile App', android: 'Mobile App', ios: 'Mobile App', web: 'Web', website: 'Web', design: 'Design/UI-UX', ui: 'Design/UI-UX', ux: 'Design/UI-UX', uiux: 'Design/UI-UX', marketing: 'Marketing', mkt: 'Marketing', ads: 'Marketing', support: 'Support', bug: 'Support', onboarding: 'Onboarding', onboard: 'Onboarding', setup: 'Onboarding', admin: 'Business & Admin', biz: 'Business & Admin', business: 'Business & Admin', finance: 'Business & Admin', misc: 'Misc', other: 'Misc' };
+  // Client tags: #taaza → the client "Taaza Bistro" if it's known, else the word itself.
+  var CLIENTS = [];
+  function setClients(list) { CLIENTS = (list || []).map(function (c) { return typeof c === 'string' ? { name: c } : c; }).filter(function (c) { return c && c.name; }); }
+  function clientName(raw) {
+    var k = String(raw).toLowerCase().replace(/[^a-z0-9]/g, '');
+    for (var i = 0; i < CLIENTS.length; i++) {
+      var n = CLIENTS[i].name.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (n === k || n.indexOf(k) === 0 && k.length >= 3) return CLIENTS[i].name;
+      if ((CLIENTS[i].aliases || []).some(function (a) { return a.toLowerCase().replace(/[^a-z0-9]/g, '') === k; })) return CLIENTS[i].name;
+    }
+    var w = String(raw).replace(/[-_]/g, ' ');
+    return w.charAt(0).toUpperCase() + w.slice(1);
+  }
   function parseShortcuts(text, people) {
-    var out = { company: null, department: null, person: null, priority: 0, spans: [], tokens: [] };
+    var out = { company: null, department: null, person: null, priority: 0, spans: [], tokens: [], tags: [] };
     var names = (people || []).map(function (p) { return p.name; }).filter(Boolean);
     var re = /(^|\s)(#[\w&\/\-]+|@[\w.\-]+|!{1,3}(?:urgent)?)(?=\s|$|[,.;])/gi, m;
     while ((m = re.exec(text))) {
@@ -460,6 +473,7 @@
           for (var j = 0; j < DEPTS.length; j++) if (DEPTS[j].toLowerCase().replace(/[^a-z0-9]/g, '') === k) dhit = DEPTS[j];
           if (!dhit && DEPT_ALIAS[k] && DEPTS.indexOf(DEPT_ALIAS[k]) >= 0) dhit = DEPT_ALIAS[k];
           if (dhit) { out.department = dhit; kind = 'dept'; }
+          else { out.tags.push(clientName(tok.slice(1))); kind = 'tag'; }
         }
       } else if (tok.charAt(0) === '@') {
         var n = tok.slice(1), known = names.filter(function (x) { return x.toLowerCase() === n.toLowerCase(); })[0];
@@ -509,7 +523,7 @@
     }
     return {
       title: title, due: due, hasTime: w.hasTime, company: cat.company, department: cat.department,
-      notes: '', original: original, priority: sc.priority || pri.priority, repeat: rep.repeat, person: sc.person || per.person, subtasks: []
+      notes: '', original: original, priority: sc.priority || pri.priority, repeat: rep.repeat, person: sc.person || per.person, subtasks: [], tags: sc.tags || []
     };
   }
 
@@ -696,6 +710,7 @@
       'You are the assistant inside "Orbit", a personal to-do app used by a project manager in Kathmandu, Nepal. Speech or text may be English with a Nepali accent, Nepali, or a Nepali-English mix. Always write task titles and notes in clear, natural English, even when the input is Nepali.',
       'Current local date and time: ' + days[now.getDay()] + ' ' + localIso(now) + ' (UTC' + tzOffset(now) + '). Numeric dates are day/month.',
       'Areas and their subcategories (use these exact names; "company" means area, "department" means subcategory):', areaLines.join('\n'),
+      CLIENTS.length ? 'KNOWN CLIENTS: ' + CLIENTS.map(function (c) { return c.name; }).join(', ') : '',
       'Words and names to spell exactly like this (e.g. "screen cube" or "screen queue" means ScreenQ, "order queue" means OrderQ): ' + vocabulary(settings).slice(0, 150).join(', ') + '.',
       'Keyword hints (category: words):', hints.join('\n')
     ];
@@ -715,7 +730,7 @@
         '- "ask": a question about their tasks, e.g. "what is due for ScreenQ this week?". Answer briefly and list matching task ids.');
     }
     lines.push(
-      'Task fields: title (short imperative, no date/time/priority/repeat words), company (area name or null if unclear), department (a subcategory of that area or null), due ("YYYY-MM-DDTHH:MM" local, or null), has_time (true if a time of day was said), notes (a short description of the task written from what the user said: who it is for or who asked, why, and any details, numbers or names mentioned, in 1-2 plain sentences; never just repeat the title; "" only if nothing extra was said), priority (1 if urgent/important/ASAP else 0), repeat (null or {"freq":"daily"|"workdays"|"weekly"|"monthly"|"yearly","interval":1,"days":[0-6 weekday numbers, Sunday=0]}), person (who the task is for or delegated to, e.g. "ask Nischal to fix checkout" -> person "Nischal", title "Ask Nischal to fix checkout"; else null), minutes (rough length in minutes if obvious, else null), duplicate_of (id of an EXISTING OPEN TASK that is clearly the same job, else null), confident (false if you are unsure what was meant or where it belongs).',
+      'Task fields: title (short imperative, no date/time/priority/repeat words), company (area name or null if unclear), department (a subcategory of that area or null), due ("YYYY-MM-DDTHH:MM" local, or null), has_time (true if a time of day was said), notes (a short description of the task written from what the user said: who it is for or who asked, why, and any details, numbers or names mentioned, in 1-2 plain sentences; never just repeat the title; "" only if nothing extra was said), priority (1 if urgent/important/ASAP else 0), repeat (null or {"freq":"daily"|"workdays"|"weekly"|"monthly"|"yearly","interval":1,"days":[0-6 weekday numbers, Sunday=0]}), person (who the task is for or delegated to, e.g. "ask Nischal to fix checkout" -> person "Nischal", title "Ask Nischal to fix checkout"; else null), minutes (rough length in minutes if obvious, else null), tags (list of client/restaurant names the task is about, using the KNOWN CLIENTS spelling when it matches, e.g. ["Taaza Bistro"]; [] if none), waiting_on (true when the task is mainly the job of another person and the user is waiting for it, e.g. "Nischal will send the menu" or "waiting for Bishwa to sign"; false when the user does it), duplicate_of (id of an EXISTING OPEN TASK that is clearly the same job, else null), confident (false if you are unsure what was meant or where it belongs).',
       'If a date is given without a time use ' + (settings.defaultTime || '09:00') + '. "Tonight" means 20:00. A repeating task without a date starts at its next occurrence.',
       'Edit fields: id plus only the fields that change, from: title, due, has_time, done (true), delete (true), priority, person, company, department, notes, repeat.',
       'Tokens like #OrderQ or #web set the area/subcategory, @Name sets the person, and ! means urgent; remove them from titles.',
@@ -801,7 +816,9 @@
       company: company, department: dept, notes: String(t.notes || '').trim(), priority: t.priority ? 1 : 0,
       repeat: normRepeat(t.repeat), person: t.person ? String(t.person) : null,
       minutes: mins > 0 && mins <= 600 ? mins : null, duplicateOf: t.duplicate_of ? String(t.duplicate_of) : null,
-      confident: t.confident !== false, subtasks: [], selected: true
+      confident: t.confident !== false, subtasks: [], selected: true,
+      tags: Array.isArray(t.tags) ? t.tags.filter(Boolean).map(function (x) { return clientName(String(x).replace(/^#/, '')); }).slice(0, 4) : [],
+      waiting: !!t.waiting_on && !!t.person
     };
   }
 
@@ -899,7 +916,7 @@
 
   api = {
     COMPANIES: COMPANIES, WORK: WORK, DEPTS: DEPTS, AREAS: AREAS, DEFAULT_AREAS: DEFAULT_AREAS, DEFAULT_KEYWORDS: DEFAULT_KEYWORDS,
-    setAreas: setAreas, areaOf: areaOf, subsOf: subsOf, isPersonal: isPersonal, fitSub: fitSub, speechHint: speechHint, summaryPrompt: summaryPrompt,
+    setAreas: setAreas, setClients: setClients, clientName: clientName, areaOf: areaOf, subsOf: subsOf, isPersonal: isPersonal, fitSub: fitSub, speechHint: speechHint, summaryPrompt: summaryPrompt,
     parseSummary: parseSummary, rankGroq: rankGroq, aiText: aiText, notePrompt: notePrompt, parseNote: parseNote,
     parseWhen: parseWhen, cleanTitle: cleanTitle, categorize: categorize, splitTasks: splitTasks,
     parseTask: parseTask, parseInput: parseInput, isChat: isChat, extractFromChat: extractFromChat,

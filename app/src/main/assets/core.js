@@ -98,18 +98,57 @@
     // forget deleted tasks after 30 days (they are kept briefly so other devices learn about the delete)
     d.tasks = d.tasks.filter(function (t) { return !t.deleted || now - (t.updated || 0) < 30 * DAY; });
     d.summaries = d.summaries && typeof d.summaries === 'object' ? d.summaries : {};
-    // keep the last 7 days of written summaries (a few KB)
-    var keepFrom = O.dayKey(O.addDays(O.sod(), -7));
+    // keep 6 months of written summaries and journal entries; tasks finished more than 12 months ago move to the yearly archive
+    var keepFrom = O.dayKey(O.addDays(O.sod(), -183));
     Object.keys(d.summaries).forEach(function (k) { if (k < keepFrom) delete d.summaries[k]; });
+    d.journal = d.journal && typeof d.journal === 'object' ? d.journal : {};
+    Object.keys(d.journal).forEach(function (k) { if (k < keepFrom) delete d.journal[k]; });
+    d.habits = Array.isArray(d.habits) ? d.habits : [];
+    d.checklists = Array.isArray(d.checklists) ? d.checklists : [];
+    d.runs = Array.isArray(d.runs) ? d.runs : [];
+    d.meetings = Array.isArray(d.meetings) ? d.meetings.filter(function (m) { return m && m.id && (!m.deleted || now - (m.updated || 0) < 30 * DAY); }) : [];
+    d.mailSeen = d.mailSeen && typeof d.mailSeen === 'object' ? d.mailSeen : {};
+    d.review = Array.isArray(d.review) ? d.review.filter(function (r) { return !r.done || Date.now() - (r.at || 0) < 7 * DAY; }) : [];
+    d.weekly = d.weekly && typeof d.weekly === 'object' ? d.weekly : {};
+    var yearAgo = now - 365 * DAY;
+    // Done tasks older than a year move to a yearly archive file (searchable from Settings). Only removed once the file write succeeded.
+    var old = d.tasks.filter(function (t) { return t.done && t.doneAt && t.doneAt < yearAgo && !t.repeat && !t.deleted; });
+    if (old.length) {
+      var byYear = {};
+      old.forEach(function (t) { var y = new Date(t.doneAt).getFullYear(); (byYear[y] = byYear[y] || []).push(t); });
+      var moved = [];
+      Object.keys(byYear).forEach(function (y) {
+        var okW = false;
+        try { okW = A().archiveAppend(String(y), JSON.stringify(byYear[y])) === 'ok'; } catch (e) { okW = false; }
+        if (okW) moved = moved.concat(byYear[y]);
+      });
+      if (moved.length) d.tasks = d.tasks.filter(function (t) { return moved.indexOf(t) < 0; });
+      O.archivedNow = moved.length;
+    }
     d.notes = Array.isArray(d.notes) ? d.notes.filter(function (n) { return n && n.id && (!n.deleted || now - (n.updated || 0) < 30 * DAY); }) : [];
-    d.focus = Array.isArray(d.focus) ? d.focus.filter(function (f) { return f && f.start && now - f.start < 60 * DAY; }) : [];
+    d.focus = Array.isArray(d.focus) ? d.focus.filter(function (f) { return f && f.start && now - f.start < 365 * DAY; }) : [];
+    if (!Array.isArray(s.clients)) s.clients = [];
+    if (!Array.isArray(s.providers)) s.providers = ['groq', 'gemini', 'cerebras', 'mistral'];
+    ['exportRemind', 'bsDate', 'journalOn'].forEach(function (k) { if (s[k] == null) s[k] = true; });
+    if (!s.startView) s.startView = 'home';
     d.version = 4;
     d.settings = s;
     return d;
   };
 
   O.S = function () { return O.data.settings; };
-  O.applySettings = function () { P.setAreas(O.S().areas); };
+  O.applySettings = function () { P.setAreas(O.S().areas); if (P.setClients) P.setClients(O.S().clients); };
+  // Client tags: remember every client mentioned so #taa autocompletes to "Taaza Bistro" and the sidebar can list them.
+  var CLIENT_COLORS = ['#E07A2F', '#D94F70', '#1F8FA8', '#7C5CE0', '#2F9460', '#B7791F', '#0B8574', '#6B7280'];
+  O.ensureClients = function (tags) {
+    var s = O.S(), changed = false;
+    (tags || []).forEach(function (n) {
+      if (!n) return;
+      if (!s.clients.some(function (c) { return c.name.toLowerCase() === String(n).toLowerCase(); })) { s.clients.push({ name: n, color: CLIENT_COLORS[s.clients.length % CLIENT_COLORS.length] }); changed = true; }
+    });
+    if (changed && P.setClients) P.setClients(s.clients);
+  };
+  O.clientColor = function (n) { var c = (O.S().clients || []).filter(function (x) { return x.name === n; })[0]; return c ? c.color : '#8A857B'; };
 
   var saveTimer = null;
   O.save = function (now) {
@@ -187,6 +226,11 @@
       done: false, doneAt: 0, created: now, updated: now, source: source || 'type', original: f.original || '', inbox: !!f.inbox
     };
     if (f.noteId) t.noteId = f.noteId;
+    if (f.tags && f.tags.length) { t.tags = f.tags.slice(0, 4); O.ensureClients(t.tags); }
+    if (f.waiting && t.person) t.waiting = true;
+    if (f.checklist) t.checklist = f.checklist;
+    if (f.meetingId) t.meetingId = f.meetingId;
+    if (f.mailId) { t.mailId = f.mailId; t.mailLink = f.mailLink || ''; }
     if (!t.company && !t.due) t.inbox = true;
     return t;
   };
@@ -200,6 +244,7 @@
     var t = O.get(id);
     if (!t) return null;
     Object.keys(patch).forEach(function (k) { t[k] = patch[k]; });
+    if (patch.tags && patch.tags.length) O.ensureClients(patch.tags);
     if ('due' in patch && !patch.due) t.hasTime = false;
     if (t.company && t.due && t.inbox && !('inbox' in patch)) t.inbox = false;
     t.updated = Date.now();
@@ -327,7 +372,7 @@
     var s = O.S();
     if (s.groqModels && s.groqModels.length && Date.now() - (s.groqModelsAt || 0) < 3 * DAY) return Promise.resolve(s.groqModels.slice());
     return call('groqModels', [s.groqKey], 20000).then(function (r) {
-      if (r.ok) { try { var l = P.rankGroq(r.body); if (l.length) { s.groqModels = l; s.groqModelsAt = Date.now(); O.save(); } } catch (e) { } }
+      if (r.ok) { try { var l = P.rankGroq(r.body); if (l.length) { s.groqModels = l; s.groqModelsAt = Date.now(); O.save(); } s.groqAll = (JSON.parse(r.body).data || []).map(function (m) { return m.id; }); } catch (e) { } }
       return (s.groqModels && s.groqModels.length ? s.groqModels : FALLBACK_GROQ).slice();
     });
   };
@@ -383,11 +428,110 @@
         return next();
       });
     }
-    var first = opts.groqFirst ? tryGroq : tryGemini, second = opts.groqFirst ? tryGemini : tryGroq;
-    return first().then(function (r) { return r || second(); }).then(function (r) {
-      return r || { ok: false, kind: lastKind, tried: tried };
+    // Cerebras and Mistral speak the same chat format as Groq; the native side knows their addresses.
+    function tryCompat(name) {
+      var key = name === 'cerebras' ? s.cerebrasKey : s.mistralKey;
+      if (!key || opts['skip' + name]) return Promise.resolve(null);
+      return O.compatModels(name).then(function (models) {
+        var i = 0;
+        function next() {
+          if (i >= models.length) return null;
+          var m = models[i];
+          var pr = name === 'cerebras' && prompt.length > 24000 ? prompt.slice(0, 24000) : prompt;
+          var body = { model: m, messages: [{ role: 'user', content: pr }], temperature: 0.2, response_format: { type: 'json_object' } };
+          if (/gpt-oss/.test(m)) body.reasoning_effort = 'low';
+          return call('chat', [name, key, JSON.stringify(body), opts.timeout || 15000], (opts.timeout || 15000) + 5000).then(function (r) {
+            var who = name === 'cerebras' ? 'Cerebras' : 'Mistral';
+            if (r.ok) return { ok: true, body: r.body, via: who };
+            var k = errKind(r.body); lastKind = k; tried.push(who + ' ' + m + ': ' + k);
+            if (k === 'key' || k === 'offline') return null;
+            i++;
+            return next();
+          });
+        }
+        return next();
+      });
+    }
+    var fns = { gemini: tryGemini, groq: tryGroq, cerebras: function () { return tryCompat('cerebras'); }, mistral: function () { return tryCompat('mistral'); } };
+    var orderList = (s.providers || ['groq', 'gemini', 'cerebras', 'mistral']).filter(function (k) { return fns[k]; });
+    // Gemini usually sorts best, so it goes first for organising unless you put another brain above it; Groq leads for speed when asked.
+    if (opts.only) orderList = [opts.only];
+    if (opts.groqFirst) { orderList = orderList.filter(function (k) { return k !== 'groq'; }); orderList.unshift('groq'); }
+    var chain = Promise.resolve(null);
+    orderList.forEach(function (k) { chain = chain.then(function (r) { return r || fns[k](); }); });
+    return chain.then(function (r) { return r || { ok: false, kind: lastKind, tried: tried }; });
+  };
+
+  O.provKey = function (k) { var s = O.S(); return k === 'groq' ? s.groqKey : k === 'gemini' ? s.apiKey : k === 'cerebras' ? s.cerebrasKey : k === 'mistral' ? s.mistralKey : ''; };
+  var COMPAT_FALLBACK = { cerebras: ['gpt-oss-120b', 'llama-3.3-70b', 'llama3.1-8b'], mistral: ['mistral-small-latest', 'open-mistral-nemo'] };
+  O.compatModels = function (name) {
+    var s = O.S(), ck = name + 'Models';
+    if (name === 'mistral') return Promise.resolve(COMPAT_FALLBACK.mistral.slice());
+    if (s[ck] && s[ck].length && Date.now() - (s[ck + 'At'] || 0) < 3 * DAY) return Promise.resolve(s[ck].slice(0, 3));
+    return call('chatModels', [name, s.cerebrasKey], 15000).then(function (r) {
+      if (r.ok) {
+        try {
+          var ids = (JSON.parse(r.body).data || []).map(function (m) { return m.id; });
+          var rank = function (id) { return /gpt-oss-120b/.test(id) ? 0 : /llama-3\.3-70b/.test(id) ? 1 : /qwen-3.*(235|32)b/.test(id) ? 2 : /llama/.test(id) ? 3 : 4; };
+          ids.sort(function (a, b) { return rank(a) - rank(b); });
+          if (ids.length) { s[ck] = ids; s[ck + 'At'] = Date.now(); O.save(); }
+        } catch (e) { }
+      }
+      return (s[ck] && s[ck].length ? s[ck] : COMPAT_FALLBACK[name]).slice(0, 3);
     });
   };
+
+  // ---------- reading pictures (screenshots, photos) ----------
+  // images: [{ mime, b64 }]. Gemini first, then a Groq vision model, then Mistral's vision model.
+  O.askVision = function (prompt, images, opts) {
+    opts = opts || {};
+    var s = O.S(), tried = [], lastKind = 'nokey';
+    function gem() {
+      if (!s.apiKey) return Promise.resolve(null);
+      return O.geminiModels().then(function (models) {
+        models = models.slice(0, 2);
+        var i = 0;
+        function next() {
+          if (i >= models.length) return null;
+          var m = models[i];
+          var body = geminiBody(prompt, m);
+          images.forEach(function (im) { body.contents[0].parts.push({ inlineData: { mimeType: im.mime || 'image/jpeg', data: im.b64 } }); });
+          return call('gemini', [s.apiKey, m, JSON.stringify(body), 40000], 45000).then(function (r) {
+            if (r.ok) return { ok: true, body: r.body, via: 'Gemini' };
+            var k = errKind(r.body); lastKind = k; tried.push('Gemini: ' + k);
+            if (k === 'key' || k === 'offline') return null;
+            i++; return next();
+          });
+        }
+        return next();
+      });
+    }
+    function compatVision(name, key, models) {
+      if (!key) return Promise.resolve(null);
+      var i = 0;
+      function next() {
+        if (i >= models.length) return null;
+        var content = [{ type: 'text', text: prompt }].concat(images.slice(0, name === 'groq' ? 5 : 8).map(function (im) { return { type: 'image_url', image_url: { url: 'data:' + (im.mime || 'image/jpeg') + ';base64,' + im.b64 } }; }));
+        var body = { model: models[i], messages: [{ role: 'user', content: content }], temperature: 0.2, response_format: { type: 'json_object' } };
+        return call(name === 'groq' ? 'groq' : 'chat', name === 'groq' ? [key, JSON.stringify(body), 40000] : [name, key, JSON.stringify(body), 40000], 45000).then(function (r) {
+          if (r.ok) return { ok: true, body: r.body, via: name === 'groq' ? 'Groq' : 'Mistral' };
+          var k = errKind(r.body); lastKind = k; tried.push(name + ' ' + models[i] + ': ' + k);
+          if (k === 'key' || k === 'offline') return null;
+          i++; return next();
+        });
+      }
+      return next();
+    }
+    function groqVisionModels() {
+      var list = s.groqAll || [];
+      var v = list.filter(function (id) { return /vision|scout|maverick|qwen3\.[5-9]|qwen-?vl|llava/i.test(id); });
+      return v.length ? v.slice(0, 3) : ['meta-llama/llama-4-scout-17b-16e-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct'];
+    }
+    return gem().then(function (r) { return r || compatVision('groq', s.groqKey, groqVisionModels()); })
+      .then(function (r) { return r || compatVision('mistral', s.mistralKey, ['pixtral-12b-latest', 'mistral-small-latest']); })
+      .then(function (r) { return r || { ok: false, kind: lastKind, tried: tried }; });
+  };
+
 
   // Text → structured result {action, tasks, edits, answer, ...}
   O.organize = function (text, mode, exclude) {
@@ -436,6 +580,7 @@
     return { keywords: s.keywords, fixes: s.fixes, people: s.people, defaultTime: s.defaultTime, weekend: s.weekend, context: s.context, contextTerms: s.contextTerms, noThinkingCfg: s.noThinkingCfg };
   }
   O.aiSettings = aiSettings;
+  O.hasAI = function () { var s = O.S(); return !!(s.apiKey || s.groqKey || s.cerebrasKey || s.mistralKey); };
   O.parseLocal = function (text) { return P.parseTask(text, new Date(), aiSettings()); };
   O.splitLocal = function (text) { return P.splitTasks(text).map(function (x) { return O.parseLocal(x); }); };
   O.speechHint = function () { return P.speechHint(aiSettings()); };
@@ -473,7 +618,7 @@
   O.tidyNote = function (id, manual) {
     var n = O.note(id), s = O.S();
     if (!n || (s.notesTidy === 'off' && !manual)) return Promise.resolve({ ok: false, kind: 'other' });
-    if (!(s.apiKey || s.groqKey)) return Promise.resolve({ ok: false, kind: 'nokey' });
+    if (!O.hasAI()) return Promise.resolve({ ok: false, kind: 'nokey' });
     if (!O.online()) return Promise.resolve({ ok: false, kind: 'offline' });
     var prompt = P.notePrompt(n.raw || n.body, aiSettings(), s.notesTidy === 'title' ? 'title' : 'full');
     return O.ask(prompt, { timeout: 30000 }).then(function (r) {
