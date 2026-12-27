@@ -12,7 +12,7 @@
     <string name="shortcut_paste_long">Talk freely, get tasks</string>
     <string name="shortcut_money">Search</string>
     <string name="shortcut_money_long">Search everything</string>
-    <string name="today_widget_desc">Next task, today's progress, and quick add</string>
+    <string name="today_widget_desc">Next task, today\'s progress, and quick add</string>
     <string name="quick_label">Add to Orbit</string>
     <string name="shortcut_shot">Screenshot to tasks</string>
     <string name="shortcut_shot_long">Turn a screenshot into tasks</string>
