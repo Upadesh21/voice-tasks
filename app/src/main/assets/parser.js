@@ -702,8 +702,13 @@
     COMPANIES.forEach(function (c) { var l = (kw.companies[c] || []).slice(0, 25); if (l.length) hints.push(c + ': ' + l.join(', ')); });
     DEPTS.forEach(function (d) { var l = (kw.departments[d] || []).slice(0, 20); if (l.length) hints.push(d + ': ' + l.join(', ')); });
     var days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    var tasksCtx = (openTasks || []).slice(0, 80).map(function (t) {
-      return { id: t.id, title: t.title, due: t.due ? localIso(new Date(t.due)) : null, area: t.company || null, done: !!t.done };
+    var tasksCtx = (openTasks || []).slice(0, 150).map(function (t) {
+      var o = { id: t.id, title: t.title, due: t.due ? localIso(new Date(t.due)) : null, area: t.company || null };
+      if (t.department) o.sub = t.department;
+      if (t.person) o.person = t.person;
+      if (t.tags && t.tags.length) o.tags = t.tags;
+      if (t.notes) o.about = String(t.notes).replace(/\s+/g, ' ').slice(0, 90);
+      return o;
     });
     var areaLines = AREAS.map(function (a) { return '- ' + a.name + (a.personal ? ' (personal life)' : ' (work)') + ': ' + (a.subs.length ? a.subs.join(', ') : 'no subcategories'); });
     var lines = [
@@ -714,7 +719,7 @@
       'Words and names to spell exactly like this (e.g. "screen cube" or "screen queue" means ScreenQ, "order queue" means OrderQ): ' + vocabulary(settings).slice(0, 150).join(', ') + '.',
       'Keyword hints (category: words):', hints.join('\n')
     ];
-    if (settings.context) lines.push('', 'ABOUT THE USER\'S WORK (use this to understand names, clients and where tasks belong):', String(settings.context).slice(0, 12000));
+    if (settings.context) lines.push('', 'THE USER\'S CONTEXT FILE (who they are, their companies, clients, team and how they work). Use it to understand names, to put tasks in the right area, and to add useful background to task notes:', String(settings.context).slice(0, 40000), 'END OF CONTEXT FILE');
     lines.push('');
     if (mode === 'chat') {
       lines.push('The input is a WhatsApp chat. Extract only real action items someone asked for or committed to. Skip greetings, chit-chat and things already done. Put the sender in notes like "From Ram (WhatsApp)". action must be "add".');
@@ -726,11 +731,11 @@
         'The input is what the user typed or said. Then';
       lines.push(lead + ' decide what the user wants:',
         '- "add": create one or more new tasks (split separate tasks; never invent tasks).',
-        '- "edit": change existing tasks, e.g. "move the Taaza report to Monday", "mark the invoice task done", "delete the gym task". Match tasks from the list below by meaning.',
+        '- "edit": change EXISTING tasks. Choose "edit" whenever the user refers to something already in the list below, even loosely or in Nepali, e.g. "move the Taaza report to Monday", "change the kiosk one to Nischal", "make that urgent", "rename the ScreenQ task", "add to the menu task that Kiran will send photos", "push everything for Yak & Spice to next week", "mark the invoice task done", "delete the gym task", "taaza ko task bholi garne". Match by meaning (client, person, topic), not exact words; one request can change many tasks. Never create a new task that duplicates one being changed. When adding details to a task, put the full updated notes in "notes" (old notes plus the new details).',
         '- "ask": a question about their tasks, e.g. "what is due for ScreenQ this week?". Answer briefly and list matching task ids.');
     }
     lines.push(
-      'Task fields: title (short imperative, no date/time/priority/repeat words), company (area name or null if unclear), department (a subcategory of that area or null), due ("YYYY-MM-DDTHH:MM" local, or null), has_time (true if a time of day was said), notes (a short description of the task written from what the user said: who it is for or who asked, why, and any details, numbers or names mentioned, in 1-2 plain sentences; never just repeat the title; "" only if nothing extra was said), priority (1 if urgent/important/ASAP else 0), repeat (null or {"freq":"daily"|"workdays"|"weekly"|"monthly"|"yearly","interval":1,"days":[0-6 weekday numbers, Sunday=0]}), person (who the task is for or delegated to, e.g. "ask Nischal to fix checkout" -> person "Nischal", title "Ask Nischal to fix checkout"; else null), minutes (rough length in minutes if obvious, else null), tags (list of client/restaurant names the task is about, using the KNOWN CLIENTS spelling when it matches, e.g. ["Taaza Bistro"]; [] if none), waiting_on (true when the task is mainly the job of another person and the user is waiting for it, e.g. "Nischal will send the menu" or "waiting for Bishwa to sign"; false when the user does it), duplicate_of (id of an EXISTING OPEN TASK that is clearly the same job, else null), confident (false if you are unsure what was meant or where it belongs).',
+      'Task fields: title (short imperative, 3 to 9 words, no date/time/priority/repeat words, but specific enough to know what it is about: name the client, product or person, e.g. "Fix checkout timeout on Taaza online ordering", not "Fix issue"), company (area name or null if unclear), department (a subcategory of that area or null), due ("YYYY-MM-DDTHH:MM" local, or null), has_time (true if a time of day was said), notes (the task\'s detailed context as 2 to 6 lines, each starting with "- ": what exactly needs doing, who asked or who it is for, why it matters, every detail, number, name, link or deadline the user mentioned, and useful background from the CONTEXT FILE about the client, product or person involved, e.g. their role or the client\'s plan; write clear English, bold nothing; never invent facts that are not in the input or the context file; "" only if there is truly nothing to add), priority (1 if urgent/important/ASAP else 0), repeat (null or {"freq":"daily"|"workdays"|"weekly"|"monthly"|"yearly","interval":1,"days":[0-6 weekday numbers, Sunday=0]}), person (who the task is for or delegated to, e.g. "ask Nischal to fix checkout" -> person "Nischal", title "Ask Nischal to fix checkout"; else null), minutes (rough length in minutes if obvious, else null), tags (list of client/restaurant names the task is about, using the KNOWN CLIENTS spelling when it matches, e.g. ["Taaza Bistro"]; [] if none), waiting_on (true when the task is mainly the job of another person and the user is waiting for it, e.g. "Nischal will send the menu" or "waiting for Bishwa to sign"; false when the user does it), duplicate_of (id of an EXISTING OPEN TASK that is clearly the same job, else null), confident (false if you are unsure what was meant or where it belongs).',
       'If a date is given without a time use ' + (settings.defaultTime || '09:00') + '. "Tonight" means 20:00. A repeating task without a date starts at its next occurrence.',
       'Edit fields: id plus only the fields that change, from: title, due, has_time, done (true), delete (true), priority, person, company, department, notes, repeat.',
       'Tokens like #OrderQ or #web set the area/subcategory, @Name sets the person, and ! means urgent; remove them from titles.',
@@ -744,10 +749,13 @@
   // Evening wrap-up: a short, warm, factual paragraph plus three tiny lists.
   function summaryPrompt(day, settings) {
     return [
-      'Write the evening summary for a busy project manager\'s to-do app. "text": 2 to 4 short sentences, plain friendly English, no greeting, no emojis, no lists, no markdown except **bold** around at most three task names.',
-      'Say what got done (group by area when it helps), how long they focused if focus_minutes > 0, what slipped (mention anything carried over more than once), and what is first tomorrow (add the weather_tomorrow line in a few words if given). Use only the facts below; never invent tasks.',
-      'Also give three very short lines (max 8 words each, items separated by " · "): "wins" (what got done), "slipped" (what didn\'t, or "" if nothing), "tomorrow" (first things tomorrow with times, or "" if nothing planned).',
-      'Respond with JSON only: {"text":"...","wins":"...","slipped":"...","tomorrow":"..."}',
+      'Write the end-of-day summary for a busy project manager\'s to-do app. Use only the facts below; never invent tasks, numbers or people. Plain clear English, no emojis, no markdown except **bold** around client or person names.',
+      '"text": 2 to 3 short sentences giving the overall picture of the day.',
+      '"short": 3 to 5 bullet strings: the most important things (biggest wins, what is stuck or waiting and on whom, what matters first tomorrow, including times).',
+      '"areas": one object per area that had activity, most active first: {"area":"name","done":[...],"progress":[...],"waiting":[...],"stuck":[...],"next":[...]}. Each item is one clear sentence about a task, using its notes for detail (client, numbers, who). "waiting" = tasks someone else must do (say who and since when). "stuck" = carried over 2+ days or blocked. "next" = open tasks for tomorrow. Leave a list empty when nothing fits.',
+      '"tomorrow": 2 to 5 bullet strings for tomorrow, first things first, with times when known (add the weather_tomorrow line if given).',
+      'Also "wins", "slipped" (very short lines, items separated by " · ", "" if none).',
+      'Respond with JSON only: {"text":"","short":[],"areas":[],"tomorrow":[],"wins":"","slipped":""}',
       '', 'FACTS: ' + JSON.stringify(day)
     ].join('\n');
   }
@@ -759,7 +767,7 @@
     return [
       'You organise personal notes and ideas for a project manager in Kathmandu, Nepal. The note may be spoken, rough, or Nepali / Nepali-English; write it in clear English.',
       'Areas and subcategories: ' + areaLines + '. Spell these names exactly: ' + vocabulary(settings).slice(0, 80).join(', ') + '.',
-      settings.context ? 'About the user\'s work: ' + String(settings.context).slice(0, 6000) : '',
+      settings.context ? 'About the user\'s work (their context file): ' + String(settings.context).slice(0, 30000) : '',
       'Give: "title" (3-8 words, specific, no trailing period), "area" (one area name or null), "department" (a subcategory of that area or null),',
       tidy === 'full' ? '"body": the note rewritten cleanly, keeping every idea and detail and the user\'s meaning: one short opening sentence, then the points as lines starting with "- ". Bold key names with **like this**. Do not add ideas, advice or tasks.' : '"body": the note text exactly as given (only fix obvious spelling of the names above).',
       'This is a note, not a task list: never turn it into tasks.',
@@ -864,7 +872,10 @@
   }
   function parseSummary(raw) {
     var obj = JSON.parse(aiText(raw));
-    return { text: String(obj.text || '').trim(), wins: String(obj.wins || '').trim(), slipped: String(obj.slipped || '').trim(), tomorrow: String(obj.tomorrow || '').trim() };
+    var list = function (v) { return Array.isArray(v) ? v.map(function (x) { return String(x || '').trim(); }).filter(Boolean).slice(0, 12) : []; };
+    var areas = Array.isArray(obj.areas) ? obj.areas.filter(function (a) { return a && a.area; }).map(function (a) { return { area: String(a.area), done: list(a.done), progress: list(a.progress), waiting: list(a.waiting), stuck: list(a.stuck), next: list(a.next) }; }) : [];
+    var tm = Array.isArray(obj.tomorrow) ? list(obj.tomorrow) : [];
+    return { text: String(obj.text || '').trim(), wins: String(obj.wins || '').trim(), slipped: String(obj.slipped || '').trim(), tomorrow: Array.isArray(obj.tomorrow) ? tm.join(' · ') : String(obj.tomorrow || '').trim(), tomorrowList: tm, short: list(obj.short), areas: areas };
   }
 
   // Groq text models in order of preference (picked from the live model list when available).

@@ -702,7 +702,7 @@
     O.toast('Meeting saved · writing the summary…');
     var settings = O.aiSettings ? O.aiSettings() : {};
     var prompt = ['You summarise a work meeting for a project manager in Kathmandu (OrderQ, ScreenQ, eSrijana). The transcript may mix English and Nepali.',
-      settings.context ? 'About their work: ' + String(settings.context).slice(0, 5000) : '',
+      settings.context ? 'About their work: ' + String(settings.context).slice(0, 30000) : '',
       'Give "title" (short, specific), "summary" as lines: first 2-3 plain sentences, then lines starting with "- " for **Decided:** items, **Risk:** items and other key points (bold the label), and "actions": one per action item.',
       'Each action: {"title":"short imperative","person":"who will do it or null if the user","waiting_on":true if someone else does it,"due":"YYYY-MM-DD" or null,"area":"one of: ' + O.S().areas.map(function (a) { return a.name; }).join(', ') + '" or null,"tags":[client names],"notes":"1 sentence of context"}.',
       'Today is ' + O.dayKey(O.today0()) + '. JSON only: {"title":"","summary":"","actions":[]}', 'TRANSCRIPT:', transcript.slice(0, 60000)].filter(Boolean).join('\n');
@@ -798,7 +798,7 @@
     setTimeout(function () { try { A().finishQuick(); } catch (e) { } closing = false; document.documentElement.classList.remove('quickbye'); reset(); }, 220);
   }
   O.finishQuick = finish;
-  function busyUi() { return !!($('.scrim') || $('.voice') || $('.meetscreen') || $('.inkpad') || O.mtg); }
+  function busyUi() { return !!($('.scrim') || $('.voice') || $('.meetscreen') || $('.inkpad') || $('.heardcard') || O.mtg); }
   function reset() { acted = false; if (card) { card.remove(); card = null; } showCard(); }
   function showCard(state) {
     if (card) card.remove();
@@ -852,6 +852,11 @@
       if (window.__pttUp) { window.__pttUp = false; return; }
       hide(); O.ui.ptt = true; O.startVoice('task'); O.toast('Speak now · let go of Right Ctrl when you\'re done', { ms: 2500 }); return;
     }
+    if (p.write) {   // "Orbit Write" tile / shortcut: just the pen pad; close when done (works over the lock screen)
+      hide(); O.ui.writeOnly = true; O.ui.locked = p.write === 'locked';
+      if (O.inkPad) O.inkPad({ mode: 'note' });
+      return;
+    }
     if (p.voice || p.dump || p.shared) hide();
     prevIntent(p);
   };
@@ -861,6 +866,7 @@
     if (closing) return;
     if (busyUi() || inflight > 0) { idleSince = 0; if (card && ($('.scrim') || $('.voice'))) hide(); return; }
     if (!idleSince) idleSince = Date.now();
+    if (O.ui.writeOnly && Date.now() - idleSince > 1200) { O.ui.writeOnly = false; finish(); return; }
     if (acted && Date.now() - idleSince > 900) { finish(); return; }
     if (!acted && !card && Date.now() - idleSince > 300) showCard();
   }, 250);

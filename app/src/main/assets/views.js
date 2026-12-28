@@ -104,7 +104,7 @@
       h += '<div class="sidelabel">Clients</div>';
       cl.slice(0, 8).forEach(function (x) { h += '<button class="nav navclient' + (u.view === 'client' && u.client === x.name ? ' on' : '') + '" data-act="client" data-name="' + esc(x.name) + '"><span class="cdot" style="background:' + esc(x.color) + '"></span><span class="lab">' + esc(x.name) + '</span>' + (x.n ? '<span class="n">' + x.n + '</span>' : '') + '</button>'; });
     }
-    h += '<div class="sidelabel">Areas</div>';
+    h += '<div class="sidelabel sidelabel2"><span>Areas</span>' + (s.areas.some(function (a) { return a.subs.length && ((s.areasOpen || {})[a.name] === true || ((s.areasOpen || {})[a.name] !== false && u.area === a.name)); }) ? '<button data-act="areasCollapseAll">Collapse all</button>' : '') + '</div>';
     // Areas collapse and expand with the arrow. Closed by default (except the one you're in); Orbit remembers.
     var openMap = s.areasOpen || {};
     s.areas.forEach(function (a) {
@@ -409,15 +409,13 @@
     var open = O.ui.setOpen || (O.ui.setOpen = {});
     var q = (O.ui.setQuery || '').toLowerCase().trim();
     var h = '<div class="headrow"><div class="grow"><h1 class="title">Settings</h1><p class="sub">Everything here stays on your devices.</p></div></div>' +
-      '<div class="setsearch">' + I.search + '<input id="setq" placeholder="Search settings" value="' + esc(O.ui.setQuery || '') + '" aria-label="Search settings"></div>';
+      '<div class="setsearch">' + I.search + '<input id="setq" placeholder="Search settings" value="' + esc(O.ui.setQuery || '') + '" aria-label="Search settings" autocomplete="off"><button class="clearq" data-act="setqClear" aria-label="Clear search"' + (O.ui.setQuery ? '' : ' hidden') + '>' + I.close + '</button></div>';
     var cards = groups.map(function (g) {
-      var text = (g[2] + ' ' + g[3] + ' ' + g[4].replace(/<[^>]+>/g, ' ')).toLowerCase();
-      if (q && text.indexOf(q) < 0) return '';
-      var isOpen = !!open[g[0]] || !!q;
+      var isOpen = !!open[g[0]];
       return '<div class="acc' + (isOpen ? ' open' : '') + '" data-acc="' + g[0] + '"><button class="acchead" data-act="accToggle" data-k="' + g[0] + '" aria-expanded="' + isOpen + '"><span class="accic">' + g[1] + '</span><span class="acct"><b>' + g[2] + '</b><small>' + g[3] + '</small></span><span class="accchev">' + I.chev + '</span></button>' +
-        (isOpen ? '<div class="accbody">' + g[4] + '</div>' : '') + '</div>';
+        '<div class="accbody"' + (isOpen ? '' : ' hidden') + '>' + g[4] + '</div></div>';
     });
-    if (q && !cards.join('')) cards = ['<div style="padding:30px 4px;color:var(--muted)">No setting matches “' + esc(q) + '”.</div>'];
+    cards.push('<div class="setnone" hidden style="padding:30px 4px;color:var(--muted)"></div>');
     if (O.ui.narrow) h += '<div class="accs">' + cards.join('') + '</div>';
     else {
       var left = [], right = [];

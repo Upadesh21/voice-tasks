@@ -711,6 +711,14 @@
   };
 
   // ---------- summary facts ----------
+  function info(t) {
+    var o = { title: t.title, area: O.areaLabel(t) };
+    if (t.person) o.person = t.person;
+    if (t.notes) o.notes = String(t.notes).replace(/\s+/g, ' ').slice(0, 220);
+    if (t.priority) o.urgent = true;
+    if (t.tags && t.tags.length) o.clients = t.tags;
+    return o;
+  }
   O.dayFacts = function (day) {
     var s0 = O.sod(day), s1 = O.addDays(s0, 1);
     var done = O.all().filter(function (t) { return t.done && t.doneAt >= s0 && t.doneAt < s1; });
@@ -718,9 +726,10 @@
     var next = O.open().filter(function (t) { return t.due && t.due >= s1 && t.due < O.addDays(s1, 1); }).sort(O.byDue);
     return {
       date: O.dayKey(s0), weekday: WD[new Date(s0).getDay()],
-      done: done.map(function (t) { return { title: t.title, area: O.areaLabel(t) }; }),
-      still_open: open.map(function (t) { return { title: t.title, area: O.areaLabel(t), carried_days: Math.max(0, Math.round((s0 - O.sod(t.due)) / DAY)), time: O.hasTime(t) ? O.fmtTime(t.due) : null }; }),
-      tomorrow: next.slice(0, 6).map(function (t) { return { title: t.title, time: O.hasTime(t) ? O.fmtTime(t.due) : null }; }),
+      done: done.map(function (t) { return info(t); }),
+      still_open: open.map(function (t) { var o = info(t); o.carried_days = Math.max(0, Math.round((s0 - O.sod(t.due)) / DAY)); o.time = O.hasTime(t) ? O.fmtTime(t.due) : null; return o; }),
+      waiting_on_others: O.open().filter(function (t) { return t.waiting && t.person; }).slice(0, 15).map(function (t) { var o = info(t); o.waiting_days = Math.max(0, Math.round((s1 - (t.created || s0)) / DAY)); return o; }),
+      tomorrow: next.slice(0, 8).map(function (t) { var o = info(t); o.time = O.hasTime(t) ? O.fmtTime(t.due) : null; return o; }),
       focus_minutes: O.focusMinutes(s0, s1),
       weather_tomorrow: O.weatherTomorrowLine ? O.weatherTomorrowLine() : ''
     };

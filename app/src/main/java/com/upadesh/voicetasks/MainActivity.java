@@ -54,6 +54,7 @@ public class MainActivity extends Activity implements Recorder.Listener {
     public static final String ACTION_SUMMARY = "com.upadesh.voicetasks.SUMMARY";
     public static final String ACTION_TYPE = "com.upadesh.voicetasks.TYPE";
     public static final String ACTION_SHOT = "com.upadesh.voicetasks.SHOT";
+    public static final String ACTION_WRITE = "com.upadesh.voicetasks.WRITE";
     private static final int REQ_EXPORT = 12, REQ_IMPORT = 13, REQ_NOTIFY = 14, REQ_MIC = 15, REQ_IMAGES = 16, REQ_GAUTH = 17, REQ_ATTACH = 18, REQ_SEND = 19;
     private String attachFor = null;
     static final String SHA1 = "25:9C:F4:A8:F9:B1:0B:40:2C:13:EF:6C:34:EC:B5:D2:84:72:99:A8";
@@ -108,6 +109,7 @@ public class MainActivity extends Activity implements Recorder.Listener {
     }
 
     private WebView web;
+    private InkOverlay ink;
     private volatile boolean pageReady = false;
     private JSONObject pending = new JSONObject();
     private String pendingExport = null;
@@ -153,7 +155,11 @@ public class MainActivity extends Activity implements Recorder.Listener {
                 return true;
             }
         });
-        setContentView(web);
+        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        root.addView(web, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        ink = new InkOverlay(this, json -> js("window.App && App.onNativeStroke && App.onNativeStroke(" + JSONObject.quote(json) + ")"));
+        root.addView(ink, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
         if (isQuick()) web.setBackgroundColor(0x00000000); else applyBars(isSystemDark());
         handleIntent(getIntent());
         web.loadUrl("file:///android_asset/index.html" + (isQuick() ? "#quick" : ""));
@@ -234,6 +240,10 @@ public class MainActivity extends Activity implements Recorder.Listener {
             else if (ACTION_SUMMARY.equals(action)) pending.put("summary", true);
             else if (ACTION_TYPE.equals(action)) pending.put("type", true);
             else if (ACTION_SHOT.equals(action)) pending.put("shot", true);
+            else if (ACTION_WRITE.equals(action)) {
+                android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+                pending.put("write", km != null && km.isKeyguardLocked() ? "locked" : "open");
+            }
             String taskId = i.getStringExtra("taskId");
             if (taskId != null) pending.put("taskId", taskId);
         } catch (Exception ignored) { }
@@ -885,6 +895,12 @@ public class MainActivity extends Activity implements Recorder.Listener {
             });
         }
 
+        /** GET for Home widgets: markets, news, books (only the sites listed in Feeds). */
+        @JavascriptInterface
+        public void fetchUrl(final String reqId, final String url, final String headersJson) {
+            net.execute(() -> { String[] r = Feeds.get(url, headersJson); cb("onAI", reqId, "ok".equals(r[0]), r[1]); });
+        }
+
         @JavascriptInterface public void focusStart(final double endMs, final String title, final String kind) { Focus.start(MainActivity.this, (long) endMs, title == null ? "" : title, kind); }
         @JavascriptInterface public void focusStop() { Focus.stop(MainActivity.this); }
 
@@ -974,6 +990,11 @@ public class MainActivity extends Activity implements Recorder.Listener {
             String err = Backup.now(MainActivity.this);
             return err == null ? "ok" : err;
         }
+
+        // ----- low-latency handwriting (native wet ink over the pad) -----
+        @JavascriptInterface public boolean inkNativeOk() { return true; }
+        @JavascriptInterface public void inkNative(final String json) { runOnUiThread(() -> { if (ink != null) ink.configure(json); }); }
+        @JavascriptInterface public void inkNativeClear() { runOnUiThread(() -> { if (ink != null) ink.clearInk(); }); }
 
         // ----- in-app updates (from the GitHub release) -----
         @JavascriptInterface

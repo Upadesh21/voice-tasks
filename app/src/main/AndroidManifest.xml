@@ -95,6 +95,31 @@
 
         <receiver android:name=".Focus" android:exported="false" />
 
+        <!-- Handwriting pad over the lock screen (from the Orbit Write tile) -->
+        <activity
+            android:name=".WriteActivity"
+            android:exported="false"
+            android:label="@string/write_tile"
+            android:theme="@style/QuickTheme"
+            android:taskAffinity="com.upadesh.voicetasks.write"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density" />
+
+        <service
+            android:name=".WriteTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_pen_white"
+            android:label="@string/write_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".VoiceTileService"
             android:exported="true"

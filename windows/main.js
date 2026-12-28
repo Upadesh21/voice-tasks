@@ -633,6 +633,20 @@ const asyncCalls = {
     const r = await dialog.showOpenDialog(quick && quick.isVisible() ? quick : win, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }] });
     return [true, JSON.stringify(r.canceled ? [] : imagesFromFiles(r.filePaths))];
   },
+  fetchUrl: async (url, headersJson) => {
+    const ALLOW = /^https:\/\/(api-fxpractice\.oanda\.com|api-fxtrade\.oanda\.com|query[12]\.finance\.yahoo\.com|production\.dataviz\.cnn\.io|nfs\.faireconomy\.media|news\.google\.com|(www\.)?sciencedaily\.com|api\.quantamagazine\.org|(www\.)?quantamagazine\.org|(www\.)?kathmandupost\.com|earthquake\.usgs\.gov|(www\.)?nrb\.org\.np|api\.wikimedia\.org|(www\.)?gutenberg\.org|gutenberg\.pglaf\.org|aleph\.gutenberg\.org|date\.nager\.at|([a-z-]+\.)?open-meteo\.com)(\/.*)?$/;
+    if (!ALLOW.test(url || '')) return [false, 'blocked'];
+    try {
+      let h = {}; try { h = JSON.parse(headersJson || '{}'); } catch (e) { }
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 20000);
+      const r = await fetch(url, { headers: Object.assign({ 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', Accept: '*/*' }, h), signal: ctl.signal });
+      clearTimeout(tm);
+      if (!ALLOW.test(r.url || url)) return [false, 'blocked'];
+      const buf = Buffer.from(await r.arrayBuffer());
+      const body = buf.subarray(0, 4 * 1024 * 1024).toString('utf8');
+      return r.ok ? [true, body] : [false, 'HTTP ' + r.status + ' ' + body.slice(0, 200)];
+    } catch (e) { return [false, 'No connection: ' + (e && e.message)]; }
+  },
   httpGet: async (url) => /^https:\/\/([a-z-]+\.)?open-meteo\.com\//.test(url) ? request('GET', url, {}, null, 15000) : [false, 'blocked'],
   transcribe: async (source, key, hint, lang) => { const f = audioFor(source); if (!fs.existsSync(f)) return [false, 'No recording found']; return transcribe(key, fs.readFileSync(f), hint, lang); },
   geminiAudio: async (source, key, model, prompt, cfg) => {

@@ -386,6 +386,7 @@
     moon: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z" fill="#A99FFF"/></svg>',
     mooncloud: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M14.5 9.5A4.5 4.5 0 0 1 9 4a4.6 4.6 0 1 0 5.5 5.5z" fill="#A99FFF"/><path d="M8 20h9.5a3.5 3.5 0 0 0 0-7 5 5 0 0 0-9.6 1.4A2.8 2.8 0 0 0 8 20z" fill="#C9CEDB" stroke="#AEB4C4" stroke-width=".8"/></svg>'
   };
+  O.wxIcon = function (k, size) { return wxIcon(k, size); };
   function wxIcon(k, size) { var s = WX_ICON[k] || WX_ICON.cloud; return size ? s.replace(/width="18" height="18"/, 'width="' + size + '" height="' + size + '"') : s; }
   function deg(v) { return v == null ? '—' : Math.round(v) + '°'; }
   function wx() { var w = O.weather; return w && w.data && w.data.current ? w : null; }
@@ -629,6 +630,32 @@
     return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '" aria-hidden="true"><circle cx="' + size / 2 + '" cy="' + size / 2 + '" r="' + r + '" fill="none" stroke="var(--line)" stroke-width="3"/>' + (f ? '<circle cx="' + size / 2 + '" cy="' + size / 2 + '" r="' + r + '" fill="none" stroke="var(--violet)" stroke-width="3" stroke-linecap="round" stroke-dasharray="' + C + '" stroke-dashoffset="' + C * (1 - f) + '" transform="rotate(-90 ' + size / 2 + ' ' + size / 2 + ')"/>' : '') + '</svg>';
   }
   function mdBold(t) { return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>'); }
+  // Detailed summary: "In short" bullets, then each area split into Done / In progress / Waiting / Stuck / Next
+  var SECS = [['done', 'Done', 'g'], ['progress', 'In progress', 'b'], ['waiting', 'Waiting on', 'o'], ['stuck', 'Stuck', 'r'], ['next', 'Next', 'b']];
+  O.sumDetailHtml = function (sv, isToday) {
+    var li = function (arr) { return '<ul class="sumul">' + arr.map(function (x) { return '<li>' + mdBold(x) + '</li>'; }).join('') + '</ul>'; };
+    var h = '<div class="sumdetail rise">';
+    h += '<div class="sumshort"><div class="sumk">' + I.spark + ' IN SHORT</div><p>' + mdBold(sv.text) + '</p>' + (sv.short && sv.short.length ? li(sv.short) : '') + '</div>';
+    h += '<div class="sumtools"><button class="btn small violet" data-act="sumCopy">' + (I.copy || '') + ' Copy as update</button><button class="btn small line" data-act="sumShare">Send</button>' +
+      (isToday ? '<button class="btn small ghost" data-act="writeSummary" style="color:var(--link)">Write again</button>' : '') + '</div>';
+    h += '<div class="sumareas">' + sv.areas.map(function (a) {
+      var counts = SECS.filter(function (k) { return a[k[0]].length; }).map(function (k) { return a[k[0]].length + ' ' + k[1].toLowerCase(); }).join(' · ');
+      return '<div class="sumarea"><div class="sumah"><i style="background:' + esc(O.color(a.area)) + '"></i><b>' + esc(a.area) + '</b><small>' + esc(counts) + '</small></div>' +
+        SECS.filter(function (k) { return a[k[0]].length; }).map(function (k) { return '<div class="sumsec"><div class="sumst"><i class="' + k[2] + '"></i>' + k[1] + '<small>' + a[k[0]].length + '</small></div>' + li(a[k[0]]) + '</div>'; }).join('') + '</div>';
+    }).join('') + '</div>';
+    if (sv.tomorrowList && sv.tomorrowList.length) h += '<div class="sumarea"><div class="sumah">' + (I.cal || '') + '<b>Tomorrow</b></div>' + li(sv.tomorrowList) + '</div>';
+    return h + '</div>';
+  };
+  O.sumAsText = function (sv, day) {
+    var plain = function (x) { return String(x).replace(/\*\*(.+?)\*\*/g, '$1'); };
+    var out = ['*Update · ' + O.fmtDay(day || O.today0(), true) + '*', plain(sv.text)];
+    (sv.areas || []).forEach(function (a) {
+      out.push('', '*' + a.area + '*');
+      SECS.forEach(function (k) { if (a[k[0]].length) { out.push(k[1] + ':'); a[k[0]].forEach(function (x) { out.push('• ' + plain(x)); }); } });
+    });
+    if (sv.tomorrowList && sv.tomorrowList.length) { out.push('', '*Tomorrow*'); sv.tomorrowList.forEach(function (x) { out.push('• ' + plain(x)); }); }
+    return out.join('\n');
+  };
   O.renderSummary = function () {
     var s = O.S(), narrow = O.ui.narrow, today = O.today0();
     var day = O.ui.sumDay && O.ui.sumDay <= today && O.ui.sumDay >= O.addDays(today, -6) ? O.ui.sumDay : today;
@@ -650,6 +677,7 @@
       '<div class="kpi"><small>Captured</small><b>' + st.captured + '</b><em>' + (st.voice ? st.voice + ' by voice' : st.shared ? st.shared + ' shared' : 'new tasks') + '</em></div></div>';
     var text;
     if (isToday && O.ui.summaryBusy) text = '<div class="sumtext shim" style="color:var(--muted)">Writing your summary…</div>';
+    else if (saved && saved.text && saved.areas && saved.areas.length) text = O.sumDetailHtml(saved, isToday);
     else if (saved && saved.text) {
       text = '<div class="sumtext rise">' + mdBold(saved.text) +
         ((saved.wins || saved.slipped || saved.tomorrow) ? '<div class="sumlines">' + (saved.wins ? '<div><span class="tag g">Wins</span>' + esc(saved.wins) + '</div>' : '') + (saved.slipped ? '<div><span class="tag o">Slipped</span>' + esc(saved.slipped) + '</div>' : '') + (saved.tomorrow ? '<div><span class="tag v">Tomorrow first</span>' + esc(saved.tomorrow) + '</div>' : '') + '</div>' : '') +
@@ -749,7 +777,7 @@
     if (f && f.closest('#ndetail') && O.ui.noteSel) { e.preventDefault(); var v = $('#n-add', f).value.trim(); if (v) appendToNote(O.ui.noteSel, v); }
   });
   document.addEventListener('input', function (e) {
-    if (e.target.id === 'setq') { O.ui.setQuery = e.target.value; O.render(); var sq = $('#setq'); if (sq) { sq.focus(); sq.setSelectionRange(sq.value.length, sq.value.length); } return; }
+    if (e.target.id === 'setq') { O.ui.setQuery = e.target.value; O.filterSettings(); return; }
     if (e.target.id === 'nq') { O.ui.noteQuery = e.target.value; O.ui.nqFocus = true; O.render(); var q = $('#nq'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
     if (e.target.getAttribute('data-set') === 'city') { O.S().city = e.target.value.trim(); O.S().cityGeo = null; O.save(); clearTimeout(cityT); cityT = setTimeout(function () { O.weather = null; refreshWeather(true); }, 1200); }
   });

@@ -221,7 +221,7 @@
     function size() {
       var w = stage.clientWidth, h = stage.clientHeight;
       [base, live].forEach(function (c) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.width = w + 'px'; c.style.height = h + 'px'; });
-      scale = w / W; H = h / scale; redrawBase(); clearLive();
+      scale = w / W; H = h / scale; redrawBase(); clearLive(); natSync();
     }
     function tf(g) { g.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0); }
     function clearLive() { gl.setTransform(1, 0, 0, 1, 0, 0); gl.clearRect(0, 0, live.width, live.height); }
@@ -232,6 +232,7 @@
       list.forEach(function (o) { if (o.t !== 'hl') drawStroke(gb, o, { dark: dark }); });
     }
     function props() {
+      setTimeout(natSync, 0);
       var t = pref.tool, h = '';
       if (t === 'eraser') h = '<span class="plabel">Eraser size</span>' + sizeBtns('eraser') + '<span class="grow"></span><button class="btn small line" data-k="clear">Clear page</button>';
       else {
@@ -346,10 +347,40 @@
       stroke = null; predicted = []; clearLive(); chrome();
     }
     live.addEventListener('pointerup', up); live.addEventListener('pointercancel', up);
+    // ---- native wet ink (Android): the pen is drawn by Android itself while it touches the screen ----
+    var NAT = !!(window.Android && Android.inkNative) && s.nativeInk !== false;
+    function natSync() {
+      if (!NAT) return;
+      var t = pref.tool, r = base.getBoundingClientRect(), on = t !== 'eraser' && !!el.parentNode;
+      try { Android.inkNative(JSON.stringify({ on: on, x: r.left, y: r.top, w: r.width, h: r.height, tool: t, color: on ? colorOf({ t: t, c: pref[t].c }, dark) : '#000000', width: on ? SIZES[t][pref[t].z] * scale : 3, alpha: t === 'hl' ? 0.38 : 1, pressure: t === 'pen', finger: !!st.finger })); } catch (x) { }
+    }
+    O.inkNatSync = natSync;
+    App.onNativeStroke = function (json) {
+      var o; try { o = JSON.parse(json); } catch (x) { return; }
+      if (!el.parentNode || !o.p || o.p.length < 3) { try { Android.inkNativeClear(); } catch (x) { } return; }
+      if (!s.penSeen) { s.penSeen = true; O.save(); }
+      var t = pref.tool, ns = { t: t, c: pref[t].c, w: SIZES[t][pref[t].z], p: [] };
+      if (t === 'pen') ns.q = '';
+      for (var i = 0; i + 2 < o.p.length; i += 3) {
+        var x = o.p[i] / scale, y = o.p[i + 1] / scale, q = ns.p, n = q.length;
+        if (n && (x - q[n - 2]) * (x - q[n - 2]) + (y - q[n - 1]) * (y - q[n - 1]) < 1.6) continue;
+        q.push(Math.round(x), Math.round(y));
+        if (ns.q != null) ns.q += String(Math.min(9, Math.max(1, Math.round((o.p[i + 2] || 0.55) * 9))));
+      }
+      if (o.held && ns.p.length >= 8) {   // held still at the end → straight line, as on the page
+        var stroke0 = stroke; stroke = ns; maybeStraighten(); ns = stroke; stroke = stroke0;
+      }
+      st.pages[st.page].s.push(ns); st.dirty = true; st.hist.push({ add: ns }); st.redo = [];
+      if (ns.t === 'hl') redrawBase(); else { tf(gb); drawStroke(gb, ns, { dark: dark }); }
+      chrome();
+      requestAnimationFrame(function () { try { Android.inkNativeClear(); } catch (x) { } });
+    };
+    window.addEventListener('resize', function () { setTimeout(natSync, 120); });
+    setTimeout(natSync, 60);
     live.addEventListener('pointerleave', function (e) { if (active == null) showCursor(e, false); });
     live.addEventListener('touchstart', function (e) { if (st.finger) e.preventDefault(); }, { passive: false });
 
-    function close() { window.removeEventListener('resize', size); document.documentElement.classList.remove('inking'); el.remove(); O.inkOpen = null; O.save(); }
+    function close() { window.removeEventListener('resize', size); document.documentElement.classList.remove('inking'); el.remove(); O.inkOpen = null; O.save(); try { if (window.Android && Android.inkNative) Android.inkNative('{"on":false}'); } catch (x) { } }
     O.inkOpen = { close: function () { if (!st.dirty || confirmLeave()) close(); } };
     function confirmLeave() { if (el._sure) return true; el._sure = true; O.toast('Tap Cancel again to throw away your writing'); setTimeout(function () { el._sure = false; }, 3000); return false; }
     el.addEventListener('click', function (e) {

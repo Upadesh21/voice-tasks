@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="write" android:enabled="true" android:icon="@drawable/ic_sc_pen"
+        android:shortcutShortLabel="@string/shortcut_write" android:shortcutLongLabel="@string/shortcut_write_long">
+        <intent android:action="com.upadesh.voicetasks.WRITE" android:targetPackage="com.upadesh.voicetasks" android:targetClass="com.upadesh.voicetasks.MainActivity" />
+    </shortcut>
     <shortcut android:shortcutId="voice" android:enabled="true" android:icon="@drawable/ic_sc_mic"
         android:shortcutShortLabel="@string/shortcut_voice_short" android:shortcutLongLabel="@string/shortcut_voice_long">
         <intent android:action="com.upadesh.voicetasks.VOICE" android:targetPackage="com.upadesh.voicetasks" android:targetClass="com.upadesh.voicetasks.QuickActivity" />

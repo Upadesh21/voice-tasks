@@ -41,9 +41,10 @@
     O.views = O.views || {};
     var v = O.ui.area ? O.renderArea() : O.views[O.ui.view] ? O.views[O.ui.view]() : O.ui.view === 'notes' ? O.renderNotes() : O.ui.view === 'inbox' ? O.renderInbox() : O.ui.view === 'upcoming' ? O.renderUpcoming() : O.ui.view === 'summary' ? O.renderSummary() :
       O.ui.view === 'dictionary' ? O.renderDictionary() : O.ui.view === 'settings' ? O.renderSettings() : O.renderToday();
-    var head = O.ui.narrow || (O.ui.view === 'home' && !O.ui.area) ? '' : '<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:' + (O.ui.view === 'today' && !O.ui.area ? '-34px' : '14px') + '">' +
+    var clocks = O.tzStripHtml && !(O.ui.view === 'today' && !O.ui.area) && !(O.ui.view === 'home' && !O.ui.area) ? O.tzStripHtml(true) : '';
+    var head = O.ui.narrow ? (clocks ? '<div class="tzhead">' + clocks + '</div>' : '') : (O.ui.view === 'home' && !O.ui.area) ? '' : '<div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-bottom:' + (O.ui.view === 'today' && !O.ui.area ? '-34px' : '14px') + '">' + (clocks ? '<div style="margin-right:auto">' + clocks + '</div>' : '') +
       (O.weatherChip ? O.weatherChip(false) : '') + '<button class="searchbtn" data-act="focus" title="Start a focus session">' + I.focus + 'Focus</button><button class="searchbtn" data-act="search">' + I.search + 'Search<span class="kbd">Ctrl K</span></button>' + syncChip() + '</div>';
-    page.className = 'page' + (['summary', 'settings', 'dictionary', 'notes', 'home', 'people', 'habits', 'weekly', 'checklists', 'meeting', 'client', 'devices', 'keyboard', 'scratch', 'waReview'].indexOf(O.ui.view) >= 0 && !O.ui.area ? ' wide' : '') + (O.ui.view === 'home' && !O.ui.area ? ' homepage' : '') + (key !== lastView ? ' enter' : '');
+    page.className = 'page' + (['summary', 'settings', 'dictionary', 'notes', 'home', 'people', 'habits', 'weekly', 'checklists', 'meeting', 'client', 'devices', 'keyboard', 'scratch', 'waReview', 'book', 'markets'].indexOf(O.ui.view) >= 0 && !O.ui.area ? ' wide' : '') + (O.ui.view === 'home' && !O.ui.area ? ' homepage' : '') + (key !== lastView ? ' enter' : '');
     page.innerHTML = head + v;
     var pillHost = $('#focuspillhost');
     if (!pillHost) { pillHost = document.createElement('div'); pillHost.id = 'focuspillhost'; $('#capture').insertBefore(pillHost, $('#capture').firstChild); }
@@ -216,7 +217,7 @@
       [['', 'Doesn\'t repeat'], ['daily', 'Every day'], ['workdays', 'Workdays'], ['weekly', 'Every week'], ['monthly', 'Every month'], ['yearly', 'Every year']].map(function (o) { return '<option value="' + o[0] + '"' + (rep === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>' +
       '<div class="field"><div class="row2"><button class="chip' + (t.priority ? ' red' : '') + '" id="dt-urgent">' + (t.priority ? 'Urgent ✓' : 'Mark urgent') + '</button><input class="inp" id="dt-person" placeholder="@ Person (optional)" value="' + esc(t.person || '') + '" style="height:34px;font-size:13px"></div></div>' +
       '<div class="field"><label for="dt-notes">Description</label><textarea class="inp" id="dt-notes" placeholder="Details, links, who asked…">' + esc(t.notes || '') + '</textarea></div>' +
-      (t.original && t.original !== t.title ? '<div class="field"><div class="flabel">' + (t.source === 'share' ? 'Original message' : 'What you said') + '</div><div class="shared" style="font-size:13px">' + esc(t.original) + '</div></div>' : '') +
+      (t.original && t.original !== t.title ? '<div class="field"><div class="flabel" style="display:flex;align-items:center">' + (t.source === 'share' ? 'Original message' : 'What you said') + '<button class="btn small ghost" style="margin-left:auto;height:26px;color:var(--link)" data-act="copyText" data-text="' + esc(t.original) + '">' + (I.copy || '') + ' Copy</button></div><div class="shared selectable" style="font-size:13px">' + esc(t.original) + '</div></div>' : '') +
       (t.noteId && O.note(t.noteId) ? '<div class="field"><button class="chip" data-opennote="' + esc(t.noteId) + '">🔗 From note “' + esc(trim(O.note(t.noteId).title, 40)) + '”</button></div>' : '') +
       (O.taskSheetExtra ? O.taskSheetExtra(t) : '') +
       '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:18px"><button class="btn danger" data-del>' + I.trash + ' Delete</button><span style="display:flex;gap:8px">' + (t.done ? '' : '<button class="btn line" data-focus>' + I.focus + ' Focus</button>') + '<button class="btn line" data-toggle>' + (t.done ? 'Mark not done' : 'Mark done') + '</button></span></div>';
@@ -644,6 +645,10 @@
   }
 
   function applyEdits(res) {
+    if (O.previewEdits && (res.edits.length >= 2 || res.edits.some(function (e) { return e.delete; }))) return O.previewEdits(res, doApplyEdits);
+    return doApplyEdits(res);
+  }
+  function doApplyEdits(res) {
     var ids = res.edits.map(function (e) { return e.id; }).filter(function (id) { return O.get(id); });
     if (!ids.length) { O.render(); O.toast('Couldn\'t find that task'); return; }
     var snap = O.snapshot(ids, 'edit'), lines = [];
@@ -903,6 +908,7 @@
     O.submitText(text, 'voice');
   }
   function handleVoiceResult(res, transcript, mode, seconds) {
+    if (transcript) { O.lastHeard = { text: transcript, at: Date.now() }; if (O.onHeard) try { O.onHeard(O.lastHeard); } catch (e) { } }
     if (res.action === 'edit' && res.edits.length) return applyEdits(res);
     if (res.action === 'ask') { O.render(); return showAnswer(res); }
     if (!res.tasks.length) { O.render(); O.toast('Didn\'t catch a task in that'); return; }
@@ -973,7 +979,7 @@
     O.ask(P.summaryPrompt(facts), { timeout: 20000 }).then(function (r) {
       O.ui.summaryBusy = false;
       if (r.ok) {
-        try { var sm = P.parseSummary(r.body); if (sm.text) O.data.summaries[key] = { text: sm.text, wins: sm.wins, slipped: sm.slipped, tomorrow: sm.tomorrow, at: Date.now(), via: r.via, done: facts.done.length, open: facts.still_open.length }; O.save(); }
+        try { var sm = P.parseSummary(r.body); if (sm.text) O.data.summaries[key] = { text: sm.text, wins: sm.wins, slipped: sm.slipped, tomorrow: sm.tomorrow, short: sm.short, areas: sm.areas, tomorrowList: sm.tomorrowList, at: Date.now(), via: r.via, done: facts.done.length, open: facts.still_open.length }; O.save(); }
         catch (e) { O.toast('The summary came back garbled. Try again.'); }
       } else O.toast(O.friendlyError(r.kind) + '. Try again in a moment.');
       if (O.ui.view === 'summary') O.render();
@@ -1021,7 +1027,8 @@
     });
     O.S().fixes.forEach(function (f, i) { if (matches(f.to + ' ' + f.from.join(' '), qWords)) groups.dict.push({ fix: f, i: i, kind: 'dict' }); });
     O.S().areas.forEach(function (a) { if (matches(a.name + ' ' + a.subs.join(' '), qWords)) groups.dict.push({ area: a, kind: 'area' }); });
-    [['Groq key', 'keyGroq'], ['Gemini key', 'keyGemini'], ['Evening summary time', 'settings'], ['Quiet hours', 'settings'], ['Default reminder', 'settings'], ['Context file', 'editContext'], ['Backup export import', 'settings'], ['Dark mode appearance theme', 'settings'], ['Speaking language Nepali', 'settings'], ['Notes font paper handwriting', 'settings'], ['Weather city celsius fahrenheit', 'settings'], ['Focus mode timer', 'settings']].forEach(function (x) { if (matches(x[0], qWords)) groups.settings.push({ label: x[0], act: x[1], kind: 'setting' }); });
+    if (O.settingsIndex) { O.settingsIndex().forEach(function (x) { if (matches(x.label + ' ' + x.small + ' ' + x.groupName, qWords)) groups.settings.push({ label: x.label, snip: x.groupName + (x.small ? ' · ' + x.small : ''), act: 'settingsRow', group: x.group, kind: 'setting' }); }); groups.settings = groups.settings.slice(0, 12); }
+    else [['Groq key', 'keyGroq'], ['Gemini key', 'keyGemini'], ['Evening summary time', 'settings'], ['Quiet hours', 'settings'], ['Default reminder', 'settings'], ['Context file', 'editContext'], ['Backup export import', 'settings'], ['Dark mode appearance theme', 'settings'], ['Speaking language Nepali', 'settings'], ['Notes font paper handwriting', 'settings'], ['Weather city celsius fahrenheit', 'settings'], ['Focus mode timer', 'settings']].forEach(function (x) { if (matches(x[0], qWords)) groups.settings.push({ label: x[0], act: x[1], kind: 'setting' }); });
     groups.tasks.sort(function (a, b) { return (a.t.due || 9e15) - (b.t.due || 9e15); });
     groups.done.sort(function (a, b) { return (b.t.doneAt || 0) - (a.t.doneAt || 0); });
     return [['Tasks', groups.tasks], ['Notes', groups.mynotes.slice(0, 12)], ['Inside task descriptions', groups.notes], ['Shared messages & what you said', groups.shared], ['Done', groups.done.slice(0, 15)], ['Dictionary & areas', groups.dict], ['Settings', groups.settings]].filter(function (g) { return g[1].length; });
@@ -1035,7 +1042,7 @@
   }
   function openSearch(initial) {
     if ($('.search')) return;
-    var sc = O.sheet('<div class="search" role="dialog" aria-label="Search everything"><div class="q">' + I.search.replace('16', '20') + '<label class="sr" for="sq">Search</label><input id="sq" placeholder="Search tasks, notes, messages, words…" autocomplete="off" value="' + esc(initial || '') + '"><button class="kbd" data-close>Esc</button></div><div class="res" id="sres"></div><div class="foot"><span><b>↑ ↓</b> move</span><span><b>Enter</b> open</span><span style="flex:1"></span><span>Finds misspellings and Nepali-English too</span></div></div>', { raw: true, center: true });
+    var sc = O.sheet('<div class="search" role="dialog" aria-label="Search everything"><div class="q">' + I.search.replace('16', '20') + '<label class="sr" for="sq">Search</label><input id="sq" placeholder="Search tasks, notes, settings…" autocomplete="off" value="' + esc(initial || '') + '"><button class="clearq" id="sqclear" aria-label="Clear search"' + (initial ? '' : ' hidden') + '>' + I.close + '</button><button class="kbd" data-close>Esc</button></div><div class="res" id="sres"></div><div class="foot"><span><b>↑ ↓</b> move</span><span><b>Enter</b> open</span><span style="flex:1"></span><span>Finds misspellings and Nepali-English too</span></div></div>', { raw: true, center: true });
     var inp = $('#sq', sc), sel = 0, flat = [];
     function draw() {
       var q = inp.value.trim(), groups = q ? searchAll(q) : [], qWords = norm(P.applyFixes(q, O.S().fixes)).split(' ').filter(Boolean);
@@ -1067,9 +1074,11 @@
       else if (r.act === 'keyGroq') { O.go('settings'); editKey('groq'); }
       else if (r.act === 'keyGemini') { O.go('settings'); editKey('gemini'); }
       else if (r.act === 'editContext') { O.go('settings'); editContext(); }
+      else if (r.act === 'settingsRow' && O.gotoSetting) O.gotoSetting(r.group, r.label);
       else O.go('settings');
     }
-    inp.addEventListener('input', function () { sel = 0; draw(); });
+    inp.addEventListener('input', function () { sel = 0; draw(); $('#sqclear', sc).hidden = !inp.value; });
+    $('#sqclear', sc).addEventListener('click', function () { inp.value = ''; sel = 0; draw(); this.hidden = true; inp.focus(); });
     inp.addEventListener('keydown', function (e) {
       if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, flat.length - 1); draw(); e.preventDefault(); scrollSel(); }
       else if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); draw(); e.preventDefault(); scrollSel(); }
@@ -1728,6 +1737,7 @@
     else if (p.dump) { closeAllSheets(); startVoice('dump'); }
     else if (p.search) { closeAllSheets(); openSearch(); }
     else if (p.summary) { closeAllSheets(); O.go('summary'); }
+    else if (p.write && O.inkPad) { closeAllSheets(); O.inkPad({ mode: 'note' }); }
     if (p.taskId && O.get(p.taskId)) openTask(p.taskId);
   };
   App.voice = function () { startVoice('task'); };
