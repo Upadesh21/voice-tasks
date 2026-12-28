@@ -33,12 +33,14 @@
   var F = O.feeds = (function () { try { return JSON.parse(localStorage.getItem('orbit-feeds') || '{}'); } catch (e) { return {}; } })();
   var busy = {}, saveT = null, drawT = null;
   function keep() { clearTimeout(saveT); saveT = setTimeout(function () { try { localStorage.setItem('orbit-feeds', JSON.stringify(F)); } catch (e) { } }, 500); }
+  var lastDraw = 0;
   function redraw() {
     clearTimeout(drawT);
     drawT = setTimeout(function () {
+      lastDraw = Date.now();
       if (O.ui.homeDrag) return;
       if ((O.ui.view === 'home' || O.ui.view === 'markets') && !O.ui.area && !$('.scrim')) O.render();
-    }, 150);
+    }, Math.max(150, 1500 - (Date.now() - lastDraw)));
   }
   // load(key, ttl, fn): runs fn() when the cache is older than ttl minutes; fn resolves the data to keep.
   function load(key, ttl, fn, force) {
@@ -47,9 +49,14 @@
     if (!O.online()) return;
     busy[key] = true;
     Promise.resolve().then(fn).then(function (data) {
-      busy[key] = false; F[key] = { at: Date.now(), data: data }; keep(); redraw();
+      busy[key] = false;
+      var changed = !c || JSON.stringify(c.data) !== JSON.stringify(data) || c.err;
+      F[key] = { at: Date.now(), data: data }; keep(); if (changed) redraw();
     }, function (e) {
-      busy[key] = false; F[key] = { at: Date.now() - (ttl - 2) * 60000, data: c ? c.data : null, err: String(e && e.message || e) }; keep(); redraw();
+      busy[key] = false;
+      // failed: keep what we had and wait at least 5 minutes before trying again
+      F[key] = { at: Date.now() - Math.max(0, ttl - 5) * 60000, data: c ? c.data : null, err: String(e && e.message || e) }; keep();
+      if (!c || !c.err) redraw();
     });
   }
   function data(key) { return F[key] && F[key].data; }
@@ -284,8 +291,8 @@
   var SCI = /(discover|scien|astronom|physic|chemi|invent|patent|space|nasa|telescope|vaccin|element|theor|satellite|nobel|dna|planet|comet|x-ray|electr|radio|atom|microscop|evolution|spacecraft|moon|mars|orbit|engine|computer|internet|genome|penicillin|fossil|eclipse|rocket)/i;
   function loadOnThisDay() {
     var d = new Date(), key = 'otd';
-    if (F.otd && F.otd.data && F.otd.data.day === O.dayKey(O.today0())) return;
-    load(key, 1, function () {
+    var stale = F.otd && F.otd.data && F.otd.data.day !== O.dayKey(O.today0());
+    load(key, 6 * 60, function () {
       var mm = ('0' + (d.getMonth() + 1)).slice(-2), dd = ('0' + d.getDate()).slice(-2);
       return getJson('https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/events/' + mm + '/' + dd).then(function (j) {
         var l = (j.events || []).filter(function (e) { return SCI.test(e.text); });
@@ -293,7 +300,7 @@
         var e = l[d.getFullYear() % Math.max(1, l.length)];
         return e ? { day: O.dayKey(O.today0()), year: e.year, text: e.text } : null;
       });
-    }, true);
+    }, stale && !(F.otd.err));
   }
   function wOnThisDay() {
     var o = data('otd');
@@ -309,8 +316,9 @@
         return { aqi: r[0] && r[0].current ? r[0].current.us_aqi : null, pm: r[0] && r[0].current ? r[0].current.pm2_5 : null, rise: r[1] && r[1].daily ? r[1].daily.sunrise[0] : null, set: r[1] && r[1].daily ? r[1].daily.sunset[0] : null };
       });
     });
-    if (O.loadWeather) O.loadWeather().then(function (w) { if (w && (!F._wxAt || F._wxAt !== w.at)) { F._wxAt = w.at; redraw(); } });
+    if (O.loadWeather && !wxAsked) { wxAsked = true; O.loadWeather().then(function (w) { if (w && w.data && !wxShown) { wxShown = true; redraw(); } }); setTimeout(function () { wxAsked = false; }, 10 * 60000); }
   }
+  var wxAsked = false, wxShown = false;
   function aqiInfo(v) { return v == null ? null : v <= 50 ? ['Good', '#E6F6EE', GREEN] : v <= 100 ? ['Moderate', '#FFF6DC', '#8A6400'] : v <= 150 ? ['Sensitive', '#FFF0DE', '#9A5B00'] : v <= 200 ? ['Unhealthy', '#FDE7E3', RED] : ['Very unhealthy', '#F6E0F0', '#8A2C70']; }
   function wWeather(size) {
     var w = O.weather, x = data('wx2') || {};
@@ -703,7 +711,7 @@
       (edit ? '<button class="btn small line" data-act="homeReset">Reset</button><button class="btn small line" data-act="homeAdd">' + I.plus + ' Add widgets</button><button class="btn small dark" data-act="homeEdit">Done</button>' :
         '<button class="btn small line" data-act="homeEdit">' + I.grid + ' Edit Home</button>') + '</div>' + (O.tzStripHtml ? '<div class="hometz">' + O.tzStripHtml(true) + '</div>' : '');
     if (edit) h += '<div class="wtip">Drag ' + (I.grip || '⋮') + ' to move · ' + I.resize + ' to change size · ✕ to remove</div>';
-    h += '<div class="wboard' + (edit ? ' editing' : '') + '">' + L.map(function (x, i) {
+    h += '<div class="wboard' + (edit ? ' editing' : '') + (O.ui.homePainted ? ' still' : '') + '">' + L.map(function (x, i) {
       var w = W[x.id], body = '';
       try { body = w.r(x.s); } catch (e) { body = head(I[w.i] || I.note, w.n) + empty('Couldn\'t show this widget.'); }
       return '<div class="wcard s' + x.s + (w.dark ? ' dark' : '') + (w.tap && !edit ? ' tappable' : '') + '" data-w="' + x.id + '" data-i="' + i + '"' + (w.tap && !edit ? ' data-act="go" data-view="' + w.tap + '"' : '') + '>' + body +
@@ -711,6 +719,7 @@
     }).join('') + (edit ? '<button class="wcard s2 wadd" data-act="homeAdd">' + I.plus + '<b>Add widgets</b></button>' : '') + '</div>';
     return h;
   };
+  (O.afterRender = O.afterRender || []).push(function () { O.ui.homePainted = O.ui.view === 'home'; });
   function addSheet() {
     var cat = O.ui.wcat || 'all', L = layout(), on = {}; L.forEach(function (x) { on[x.id] = true; });
     var list = Object.keys(W).filter(function (k) { return cat === 'all' || W[k].c === cat; });

@@ -1370,3 +1370,5 @@ html.dark .waquote { background: #1E2A22; }
 .narrow .hometz .tzstrip .tz { flex: 1; justify-content: center; }
 .hm i { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hverdict { clear: both; }
+.wboard.still .wcard { animation: none; }
+@media (min-width: 600px) { .narrow .wcard.s2 { grid-column: span 1; } .narrow .wcard.s3, .narrow .wcard.s4, .narrow .wcard.s6 { grid-column: span 2; } }
