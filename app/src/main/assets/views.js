@@ -95,7 +95,7 @@
     var people = O.peopleCounts ? O.peopleCounts() : 0;
     h += nav('home', I.home, 'Home') + nav('today', I.today, 'Today', c.today) + nav('inbox', I.inbox, 'Inbox', c.inbox) + nav('upcoming', I.upcoming, 'Upcoming', c.upcoming);
     h += nav('people', I.people, 'People', people || null) + nav('habits', I.flame, 'Habits', O.habitsLeft ? O.habitsLeft() || null : null);
-    h += nav('notes', I.notes, 'Notes', O.notes ? O.notes().length || null : null) + nav('checklists', I.listck, 'Checklists');
+    h += nav('notes', I.notes, 'Notes', O.notes ? O.notes().length || null : null) + nav('checklists', I.listck, 'Checklists') + (O.rdNav ? O.rdNav(nav) : '');
     h += nav('devices', I.tablet || I.sync, 'Devices') + (O.S().syncPeers && O.S().syncPeers.length ? nav('scratch', I.scratch || I.notes, 'Scratchpad') + (window.Android && Android.platform && Android.platform() === 'windows' ? '' : nav('keyboard', I.kb || I.notes, 'Laptop keyboard')) : '');
     if (O.data.review && O.data.review.some(function (r) { return !r.done && r.kind === 'wa'; })) h += nav('waReview', I.wa || I.inbox, 'From WhatsApp', O.data.review.filter(function (r) { return !r.done && r.kind === 'wa'; }).length);
     h += nav('summary', I.summary, 'Summary', null, s.summaryOn ? '<span class="pill">' + esc(O.fmtShortTime(O.atMinutes(Date.now(), hm(s.summaryTime)))) + '</span>' : '') + nav('weekly', I.sync, 'Weekly review');

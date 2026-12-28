@@ -41,6 +41,7 @@
     var s = O.S(), me = info();
     var p = { v: 1, id: me.id, name: me.name, ips: me.ips || [], at: Date.now(), tasks: O.data.tasks, notes: O.data.notes || [], focus: O.data.focus || [], summaries: O.data.summaries || {}, habits: O.data.habits || [], checklists: O.data.checklists || [], runs: O.data.runs || [], journal: O.data.journal || {}, weekly: O.data.weekly || {}, scratch: O.data.scratch || null,
       settings: subset(s), settingsAt: s.settingsAt || 0 };
+    if (O.rdSyncPayload) try { p.reading = O.rdSyncPayload(); } catch (e) { }
     if (withKeys && (s.apiKey || s.groqKey || s.cerebrasKey || s.mistralKey)) p.keys = { apiKey: s.apiKey || '', groqKey: s.groqKey || '', cerebrasKey: s.cerebrasKey || '', mistralKey: s.mistralKey || '', at: s.keysAt || 0 };
     return p;
   };
@@ -58,6 +59,7 @@
   O.mergeRemote = function (p) {
     if (!p || p.v !== 1) return 0;
     var s = O.S(), d = O.data, changed = 0;
+    if (p.reading && O.rdMerge) try { O.rdMerge(p.reading); } catch (e) { }
     merging = true;
     try {
       changed += mergeList(d.tasks, p.tasks);

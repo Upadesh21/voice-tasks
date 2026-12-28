@@ -391,6 +391,7 @@
       if (!s.apiKey || opts.skipGemini) return Promise.resolve(null);
       return O.geminiModels().then(function (models) {
         models = models.slice(0, 3);
+        if (opts.light) { var lite = models.filter(function (m) { return /lite/.test(m); }); if (lite.length) models = lite.concat(models.filter(function (m) { return lite.indexOf(m) < 0; })); }
         var i = 0, thinkingRetried = false;
         function next() {
           if (i >= models.length) return null;
@@ -411,6 +412,8 @@
       if (!s.groqKey || opts.skipGroq) return Promise.resolve(null);
       return O.groqModels().then(function (models) {
         models = models.slice(0, 2);
+        // light jobs (reading look-ups) go to a small model first, which has its own limits, so task capture keeps its quota
+        if (opts.light) { var lite = (s.groqAll || []).filter(function (m) { return /llama-3\.1-8b-instant|gpt-oss-20b|llama-4-scout/.test(m); }); if (lite.length) models = [lite[0]].concat(models.filter(function (m) { return m !== lite[0]; })); }
         var i = 0;
         function next() {
           if (i >= models.length) return null;

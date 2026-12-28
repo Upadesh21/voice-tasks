@@ -126,7 +126,9 @@ function pttSetup() {
 }
 
 // ---------- 2.4: tablet ↔ laptop ----------
-let uio = null, updateFile = null;   // uiohook-napi, also used to type and press shortcuts sent from the tablet
+let uio = null, updateFile = null;
+const RD_DIR = () => { const d = path.join(DATA_DIR, 'reading'); fs.mkdirSync(d, { recursive: true }); return d; };
+const rdPath = (name) => /^[A-Za-z0-9._-]{1,120}$/.test(name || '') ? path.join(RD_DIR(), name) : null;   // uiohook-napi, also used to type and press shortcuts sent from the tablet
 const ATTACH = path.join(DATA_DIR, 'attach');
 const DL = () => { const d = path.join(app.getPath('downloads'), 'Orbit'); fs.mkdirSync(d, { recursive: true }); return d; };
 const MAX_SEND = 14 * 1024 * 1024;
@@ -569,6 +571,11 @@ const sync = {
   notifyLocal: (title, text) => { if (win && win.isFocused()) return true; notify(title, text); return true; },
   setDevicePrefs: (j) => { try { devPrefs = Object.assign(devPrefs, JSON.parse(j)); } catch (e) { } return true; },
   pushPull: () => '[]',
+  rdPut: (name, text) => { const p = rdPath(name); if (!p) return false; try { fs.writeFileSync(p + '.tmp', text); fs.renameSync(p + '.tmp', p); return true; } catch (e) { return false; } },
+  rdGet: (name) => { const p = rdPath(name); try { return p && fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null; } catch (e) { return null; } },
+  rdGetB64: (name) => { const p = rdPath(name); try { return p && fs.existsSync(p) ? fs.readFileSync(p).toString('base64') : ''; } catch (e) { return ''; } },
+  rdDel: (name) => { const p = rdPath(name); try { if (p) fs.unlinkSync(p); } catch (e) { } return true; },
+  rdList: () => { try { return JSON.stringify(fs.readdirSync(RD_DIR()).map((n) => ({ name: n, size: fs.statSync(path.join(RD_DIR(), n)).size }))); } catch (e) { return '[]'; } },
   lastBackup: () => prefs().lastBackup || '',
   backupNow: () => backupNow(),
   version: () => app.getVersion() + ' (Windows)',
@@ -633,8 +640,20 @@ const asyncCalls = {
     const r = await dialog.showOpenDialog(quick && quick.isVisible() ? quick : win, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }] });
     return [true, JSON.stringify(r.canceled ? [] : imagesFromFiles(r.filePaths))];
   },
+  rdDownload: async (url, name) => {
+    const DL = /^https:\/\/((www\.)?gutenberg\.org|gutenberg\.pglaf\.org|aleph\.gutenberg\.org|library\.oapen\.org)(\/.*)?$/;
+    const p = rdPath(name); if (!p || !DL.test(url || '')) return [false, 'blocked'];
+    try {
+      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 Orbit/2.6' } });
+      if (!r.ok || !DL.test(r.url || url)) return [false, 'HTTP ' + r.status];
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > 80 * 1024 * 1024) return [false, 'too big'];
+      fs.writeFileSync(p + '.part', buf); fs.renameSync(p + '.part', p);
+      return [true, JSON.stringify({ size: buf.length, type: r.headers.get('content-type') || '' })];
+    } catch (e) { return [false, 'No connection: ' + (e && e.message)]; }
+  },
   fetchUrl: async (url, headersJson) => {
-    const ALLOW = /^https:\/\/(api-fxpractice\.oanda\.com|api-fxtrade\.oanda\.com|query[12]\.finance\.yahoo\.com|production\.dataviz\.cnn\.io|nfs\.faireconomy\.media|news\.google\.com|(www\.)?sciencedaily\.com|api\.quantamagazine\.org|(www\.)?quantamagazine\.org|(www\.)?kathmandupost\.com|earthquake\.usgs\.gov|(www\.)?nrb\.org\.np|api\.wikimedia\.org|(www\.)?gutenberg\.org|gutenberg\.pglaf\.org|aleph\.gutenberg\.org|date\.nager\.at|([a-z-]+\.)?open-meteo\.com)(\/.*)?$/;
+    const ALLOW = /^https:\/\/(api-fxpractice\.oanda\.com|api-fxtrade\.oanda\.com|query[12]\.finance\.yahoo\.com|production\.dataviz\.cnn\.io|nfs\.faireconomy\.media|news\.google\.com|(www\.)?sciencedaily\.com|api\.quantamagazine\.org|(www\.)?quantamagazine\.org|(www\.)?kathmandupost\.com|earthquake\.usgs\.gov|(www\.)?nrb\.org\.np|api\.wikimedia\.org|(www\.)?gutenberg\.org|gutenberg\.pglaf\.org|aleph\.gutenberg\.org|date\.nager\.at|gutendex\.com|library\.oapen\.org|api\.dictionaryapi\.dev|en\.wikipedia\.org|([a-z-]+\.)?open-meteo\.com)(\/.*)?$/;
     if (!ALLOW.test(url || '')) return [false, 'blocked'];
     try {
       let h = {}; try { h = JSON.parse(headersJson || '{}'); } catch (e) { }

@@ -581,7 +581,7 @@
   function wBook() {
     var b = todayBook();
     return head(I.book, 'Book of the day', 'History &amp; science') + '<div class="bkrow">' + cover(b, 64, 92) + '<div><b>' + esc(b.t) + '</b><small>' + esc(b.a) + ' · ' + (b.y < 0 ? -b.y + ' BC' : b.y) + '</small><p>' + esc(b.why) + (b.g ? ' Real pages from the book, with a guide.' : '') + '</p>' +
-      '<button class="btn small violet" data-act="go" data-view="book">' + I.book + ' Read · ' + (b.g ? '10' : '8') + ' min</button></div></div>';
+      (b.g ? '<button class="btn small violet" data-act="bookRead" data-g="' + b.g + '">' + I.book + ' Read the book</button> <button class="btn small line" data-act="go" data-view="book">Today\'s pages</button>' : '<button class="btn small violet" data-act="go" data-view="book">' + I.book + ' Read · 8 min</button>') + '</div></div>';
   }
   function bookKey(b) { return 'orbit-bookday-' + O.dayKey(O.today0()) + '-' + b.t.slice(0, 20); }
   function loadBook(b) {
@@ -800,6 +800,7 @@
   O.extraAct = function (act, el, e) {
     var s = O.S();
     switch (act) {
+      case 'bookRead': { var bk = BOOKS.filter(function (x) { return String(x.g) === el.getAttribute('data-g'); })[0]; if (O.rdOpenGutenberg) O.rdOpenGutenberg(+el.getAttribute('data-g'), bk); return true; }
       case 'homeNote': O.openNote(el.getAttribute('data-id')); return true;
       case 'homeEdit': O.ui.homeEdit = !O.ui.homeEdit; O.render(); return true;
       case 'homeAdd': addSheet(); return true;

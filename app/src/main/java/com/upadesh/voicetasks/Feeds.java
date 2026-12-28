@@ -10,7 +10,7 @@ import java.util.Iterator;
 /** GET requests for the Home widgets (markets, news, weather, books). Only these sites are allowed. */
 final class Feeds {
     private Feeds() { }
-    static final String ALLOW = "^https://(api-fxpractice\\.oanda\\.com|api-fxtrade\\.oanda\\.com|query[12]\\.finance\\.yahoo\\.com|production\\.dataviz\\.cnn\\.io|nfs\\.faireconomy\\.media|news\\.google\\.com|(www\\.)?sciencedaily\\.com|api\\.quantamagazine\\.org|(www\\.)?quantamagazine\\.org|(www\\.)?kathmandupost\\.com|earthquake\\.usgs\\.gov|(www\\.)?nrb\\.org\\.np|api\\.wikimedia\\.org|(www\\.)?gutenberg\\.org|gutenberg\\.pglaf\\.org|aleph\\.gutenberg\\.org|date\\.nager\\.at|([a-z-]+\\.)?open-meteo\\.com)(/.*)?$";
+    static final String ALLOW = "^https://(api-fxpractice\\.oanda\\.com|api-fxtrade\\.oanda\\.com|query[12]\\.finance\\.yahoo\\.com|production\\.dataviz\\.cnn\\.io|nfs\\.faireconomy\\.media|news\\.google\\.com|(www\\.)?sciencedaily\\.com|api\\.quantamagazine\\.org|(www\\.)?quantamagazine\\.org|(www\\.)?kathmandupost\\.com|earthquake\\.usgs\\.gov|(www\\.)?nrb\\.org\\.np|api\\.wikimedia\\.org|(www\\.)?gutenberg\\.org|gutenberg\\.pglaf\\.org|aleph\\.gutenberg\\.org|date\\.nager\\.at|gutendex\\.com|library\\.oapen\\.org|api\\.dictionaryapi\\.dev|en\\.wikipedia\\.org|([a-z-]+\\.)?open-meteo\\.com)(/.*)?$";
     static final int MAX = 4 * 1024 * 1024;
 
     static String[] get(String url, String headersJson) {

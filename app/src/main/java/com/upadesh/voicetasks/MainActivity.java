@@ -96,6 +96,11 @@ public class MainActivity extends Activity implements Recorder.Listener {
     };
 
     /** While the page is closed, keep links, files and screenshots sent from the laptop for later. */
+    private void speakNow(String id, String text, String rate) {
+        try { tts.setSpeechRate(Float.parseFloat(rate)); } catch (Exception ignored) { }
+        tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, id);
+    }
+
     private String queuePush(String json) {
         try {
             JSONObject o = new JSONObject(json), p = o.optJSONObject("push");
@@ -110,6 +115,8 @@ public class MainActivity extends Activity implements Recorder.Listener {
 
     private WebView web;
     private InkOverlay ink;
+    interface Progress { void on(int pct); }
+    private android.speech.tts.TextToSpeech tts; private boolean ttsReady = false;
     private volatile boolean pageReady = false;
     private JSONObject pending = new JSONObject();
     private String pendingExport = null;
@@ -195,6 +202,7 @@ public class MainActivity extends Activity implements Recorder.Listener {
 
     @Override
     protected void onDestroy() {
+        if (tts != null) { try { tts.shutdown(); } catch (Exception ignored) { } tts = null; }
         recorder.cancel();
         if (sync != null) sync.stop();
         super.onDestroy();
@@ -990,6 +998,38 @@ public class MainActivity extends Activity implements Recorder.Listener {
             String err = Backup.now(MainActivity.this);
             return err == null ? "ok" : err;
         }
+
+        // ----- reading: books and reading data on this device -----
+        @JavascriptInterface public boolean rdPut(String name, String text) { return ReadStore.put(MainActivity.this, name, text); }
+        @JavascriptInterface public String rdGet(String name) { return ReadStore.get(MainActivity.this, name); }
+        @JavascriptInterface public String rdGetB64(String name) { return ReadStore.getB64(MainActivity.this, name); }
+        @JavascriptInterface public void rdDel(String name) { ReadStore.del(MainActivity.this, name); }
+        @JavascriptInterface public String rdList() { return ReadStore.list(MainActivity.this); }
+        @JavascriptInterface
+        public void rdDownload(final String reqId, final String url, final String name) {
+            net.execute(() -> {
+                String[] r = ReadStore.download(MainActivity.this, url, name, pct -> js("window.App && App.onReadProgress && App.onReadProgress(" + JSONObject.quote(name) + "," + pct + ")"));
+                cb("onAI", reqId, "ok".equals(r[0]), r[1]);
+            });
+        }
+        // read aloud (Android's own text-to-speech)
+        @JavascriptInterface
+        public void ttsSpeak(final String reqId, final String text, final String rate) {
+            runOnUiThread(() -> {
+                if (tts == null) {
+                    tts = new android.speech.tts.TextToSpeech(MainActivity.this, st -> {
+                        ttsReady = st == android.speech.tts.TextToSpeech.SUCCESS;
+                        if (ttsReady) { tts.setLanguage(java.util.Locale.US); speakNow(reqId, text, rate); } else js("App.onTts && App.onTts(" + JSONObject.quote(reqId) + ",'error')");
+                    });
+                    tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+                        @Override public void onStart(String id) { }
+                        @Override public void onDone(String id) { js("App.onTts && App.onTts(" + JSONObject.quote(id) + ",'done')"); }
+                        @Override public void onError(String id) { js("App.onTts && App.onTts(" + JSONObject.quote(id) + ",'error')"); }
+                    });
+                } else if (ttsReady) speakNow(reqId, text, rate);
+            });
+        }
+        @JavascriptInterface public void ttsStop() { runOnUiThread(() -> { if (tts != null) tts.stop(); }); }
 
         // ----- low-latency handwriting (native wet ink over the pad) -----
         @JavascriptInterface public boolean inkNativeOk() { return true; }

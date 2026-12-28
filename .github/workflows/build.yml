@@ -42,7 +42,7 @@ jobs:
           git push -f origin build-logs
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk "Orbit-2.5.${{ github.run_number }}.apk"
+        run: cp app/build/outputs/apk/release/app-release.apk "Orbit-2.6.${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -61,7 +61,7 @@ jobs:
         shell: bash
         working-directory: windows
         run: |
-          npm version "2.5.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+          npm version "2.6.${{ github.run_number }}" --no-git-tag-version --allow-same-version
           npm install --no-audit --no-fund
           npm run dist
           ls dist
@@ -85,8 +85,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.5.${{ github.run_number }}
-          name: Orbit 2.5.${{ github.run_number }}
+          tag_name: v2.6.${{ github.run_number }}
+          name: Orbit 2.6.${{ github.run_number }}
           body: |
             What's new: ${{ github.event.head_commit.message }}
 
