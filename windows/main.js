@@ -657,7 +657,7 @@ const asyncCalls = {
     if (!ALLOW.test(url || '')) return [false, 'blocked'];
     try {
       let h = {}; try { h = JSON.parse(headersJson || '{}'); } catch (e) { }
-      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 20000);
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), /gutendex\.com|library\.oapen\.org|gutenberg\.org\/ebooks\/search/.test(url) ? 45000 : 20000);
       const r = await fetch(url, { headers: Object.assign({ 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', Accept: '*/*' }, h), signal: ctl.signal });
       clearTimeout(tm);
       if (!ALLOW.test(r.url || url)) return [false, 'blocked'];

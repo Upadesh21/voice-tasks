@@ -29,11 +29,11 @@
   var P = function () { return window.Parser; };
   function now() { return Date.now(); }
   function dayKey(t) { return O.dayKey(O.sod(t || now())); }
-  function get(url, h) {
-    if (A().fetchUrl) return O.call('fetchUrl', [url, JSON.stringify(h || {})], 30000);
+  function get(url, h, ms) {
+    if (A().fetchUrl) return O.call('fetchUrl', [url, JSON.stringify(h || {})], ms || 30000);
     return fetch(url, { headers: h || {} }).then(function (r) { return r.text().then(function (t) { return { ok: r.ok, body: t }; }); }).catch(function (e) { return { ok: false, body: String(e) }; });
   }
-  function getJson(url) { return get(url).then(function (r) { if (!r.ok) throw new Error(r.body || 'failed'); return JSON.parse(r.body); }); }
+  function getJson(url, ms) { return get(url, null, ms).then(function (r) { if (!r.ok) throw new Error(r.body || 'failed'); return JSON.parse(r.body); }); }
   function ai(prompt, opts) {
     opts = opts || {};
     var key = 'rdai-' + hash(prompt);
@@ -60,7 +60,7 @@
   var TOPICS = [['history', 'History'], ['science', 'Science'], ['philosophy', 'Philosophy'], ['war', 'War'], ['biography', 'Biography'], ['exploration', 'Travel & exploration']];
   function gbSearch(q, topic) {
     var u = 'https://gutendex.com/books/?languages=en' + (q ? '&search=' + encodeURIComponent(q) : '') + (topic ? '&topic=' + encodeURIComponent(topic) : '');
-    return getJson(u).then(function (j) {
+    return getJson(u, 50000).then(function (j) {
       return (j.results || []).filter(function (b) { return textUrl(b.formats); }).slice(0, 20).map(function (b) {
         var a = (b.authors && b.authors[0]) || {};
         return { src: 'gb', gid: b.id, title: b.title, author: (a.name || 'Unknown').replace(/^(.+?), (.+)$/, '$2 $1'), year: a.death_year != null ? yr(a.birth_year) + '–' + yr(a.death_year) : '', url: textUrl(b.formats), about: (b.summaries && b.summaries[0]) || '', subjects: (b.subjects || []).slice(0, 3), dl: b.download_count };
@@ -74,6 +74,35 @@
     k.sort(function (a, b) { return /utf-8/.test(b) - /utf-8/.test(a); });
     return k.length ? f[k[0]].replace(/^http:/, 'https:') : '';
   }
+  // Project Gutenberg's own search feed: fast and reliable, used alongside Gutendex (which is often slow)
+  function gbOpds(q, topic) {
+    var query = q || topic;
+    return get('https://www.gutenberg.org/ebooks/search.opds/?query=' + encodeURIComponent(query), null, 45000).then(function (r) {
+      if (!r.ok) throw new Error(String(r.body || 'failed').slice(0, 60));
+      var out = [], seen = {}, ents = String(r.body).split(/<entry[\s>]/).slice(1);
+      ents.forEach(function (e) {
+        var id = (e.match(/\/ebooks\/(\d+)/) || [])[1]; if (!id || seen[id]) return;
+        var t = (e.match(/<title[^>]*>([\s\S]*?)<\/title>/) || [])[1];
+        if (!t) return;
+        var a = (e.match(/<name>([\s\S]*?)<\/name>/) || [])[1] || (e.match(/<content[^>]*>([\s\S]*?)<\/content>/) || [])[1] || '';
+        seen[id] = 1;
+        out.push({ src: 'gb', gid: +id, title: unx(t).replace(/\s+/g, ' ').trim(), author: unx(a).replace(/<[^>]+>/g, '').replace(/^(.+?), (.+)$/, '$2 $1').trim().slice(0, 80), year: '', url: cacheUrl(id), about: '', subjects: [] });
+      });
+      return out.slice(0, 20);
+    });
+  }
+  function unx(s) { return String(s || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, function (m, n) { return String.fromCharCode(+n); }); }
+  function cacheUrl(id) { return 'https://www.gutenberg.org/cache/epub/' + id + '/pg' + id + '.txt'; }
+  // First good answer wins; Gutendex (richer details) replaces the quick list if it arrives later
+  function gbBoth(q, topic, onLate) {
+    var done = false;
+    return new Promise(function (res, rej) {
+      var fails = 0, errs = [];
+      function fail(e) { errs.push(e.message); if (++fails === 2) rej(new Error(errs[0])); }
+      gbOpds(q, topic).then(function (l) { if (!l.length) return fail(new Error('nothing found')); if (!done) { done = true; res(l); } }, fail);
+      gbSearch(q, topic).then(function (l) { if (!l.length) return fail(new Error('nothing found')); if (!done) { done = true; res(l); } else onLate(l); }, fail);
+    });
+  }
   function oapenSearch(q, topic) {
     var query = (q || topic || 'history');
     return getJson('https://library.oapen.org/rest/search?query=' + encodeURIComponent(query) + '&expand=metadata,bitstreams&limit=20').then(function (l) {
@@ -85,18 +114,33 @@
       }).filter(Boolean);
     });
   }
+  var sCache = {};
   function search() {
     var q = ui.q.trim(), t = ui.topic, src = ui.src;
     if (!q && !t) { ui.results = null; O.render(); return; }
-    ui.results = 'loading'; ui.err = ''; O.render();
-    var jobs = [];
-    if (src !== 'oapen') jobs.push(gbSearch(q, t).catch(function (e) { ui.err = 'Gutenberg: ' + e.message.slice(0, 60); return []; }));
-    if (src !== 'gb') jobs.push(oapenSearch(q, t).catch(function (e) { ui.err = (ui.err ? ui.err + ' · ' : '') + 'OAPEN: ' + e.message.slice(0, 60); return []; }));
-    Promise.all(jobs).then(function (rs) {
-      var out = [], a = rs[0] || [], b = rs[1] || [];
-      for (var i = 0; i < Math.max(a.length, b.length); i++) { if (a[i]) out.push(a[i]); if (b[i]) out.push(b[i]); }
-      ui.results = out; if (O.ui.view === 'reading') O.render();
-    });
+    var cacheKey = src + '|' + q + '|' + t, hit = sCache[cacheKey];
+    if (hit && now() - hit.at < 864e5) { ui.results = hit.l; ui.err = ''; O.render(); return; }
+    ui.results = 'loading'; ui.err = ''; ui.pending = 0; O.render();
+    var stamp = ui.stamp = now(), got = { gb: [], oa: [] };
+    function show() {   // show each source as soon as it answers; don't wait for the slow one
+      if (ui.stamp !== stamp) return;
+      var out = [], a = got.gb, c = got.oa;
+      for (var i = 0; i < Math.max(a.length, c.length); i++) { if (a[i]) out.push(a[i]); if (c[i]) out.push(c[i]); }
+      if (out.length || !ui.pending) ui.results = out;
+      if (out.length && !ui.pending) sCache[cacheKey] = { at: now(), l: out };
+      if (O.ui.view === 'reading') O.render();
+    }
+    function job(kind, pr, label) {
+      ui.pending++;
+      pr.then(function (l) { got[kind] = l; }, function (e) { ui.err = (ui.err ? ui.err + ' · ' : '') + label + ': ' + e.message.slice(0, 60); })
+        .then(function () { ui.pending--; show(); });
+    }
+    if (src !== 'oapen') job('gb', gbBoth(q, t, function (late) {
+      if (ui.stamp !== stamp) return;
+      var ids = {}; late.forEach(function (x) { ids[x.gid] = x; });
+      got.gb = got.gb.map(function (x) { return ids[x.gid] || x; }); show();
+    }), 'Gutenberg');
+    if (src !== 'gb') job('oa', oapenSearch(q, t), 'OAPEN');
   }
   function bookId(x) { return x.src === 'gb' ? 'gb' + x.gid : 'oa' + hash(x.handle || x.url); }
 
@@ -129,7 +173,7 @@
   }
   function resolveUrl(b) {
     if (b.url) return Promise.resolve(b.url);
-    if (b.src === 'gb') return getJson('https://gutendex.com/books/' + b.gid).then(function (j) { b.url = textUrl(j.formats) || 'https://www.gutenberg.org/cache/epub/' + b.gid + '/pg' + b.gid + '.txt'; touch(b); return b.url; }, function () { return 'https://www.gutenberg.org/cache/epub/' + b.gid + '/pg' + b.gid + '.txt'; });
+    if (b.src === 'gb') { b.url = cacheUrl(b.gid); touch(b); return Promise.resolve(b.url); }
     return Promise.reject(new Error('No download link'));
   }
   // Split a Gutenberg text into chapters and paragraphs (cached on the device as JSON)
@@ -233,9 +277,10 @@
     var l = ui.results;
     if (l === 'loading') return '<div class="wempty shim">Searching…</div>';
     if (!l) return '<div class="wempty">Type a topic or a title, or tap a shelf like <b>History</b>.</div>';
-    if (!l.length) return '<div class="wempty">No books found' + (ui.err ? ' · ' + esc(ui.err) : '') + '.</div>';
+    if (!l.length) return '<div class="wempty">' + (ui.err && /connection|timeout|HTTP 5/i.test(ui.err) ? 'The book library didn\'t answer in time. <button class="wlink" data-act="rdRetrySearch">Try again</button><div class="wsmall">' + esc(ui.err) + '</div>' : 'No books found' + (ui.err ? ' · ' + esc(ui.err) : '') + '.') + '</div>';
     var r = R();
-    return '<div class="rdres">' + l.map(function (x, i) {
+    var more = ui.pending ? '<div class="wsmall shim">Still searching ' + (ui.src === 'all' ? 'the other library' : '') + '…</div>' : '';
+    return more + '<div class="rdres">' + l.map(function (x, i) {
       var id = bookId(x), have = !!r.books[id];
       return '<div class="rdrow">' + cover(x.title, x.author, 44, 62) + '<div class="grow"><b>' + esc(x.title) + '</b><small>' + esc(x.author) + (x.year ? ' · ' + esc(x.year) : '') + '</small><div class="rdmeta"><span class="srcp ' + x.src + '">' + (x.src === 'gb' ? 'Gutenberg' : 'OAPEN') + '</span><span>' + (x.src === 'gb' ? 'Text' : 'PDF' + (x.size ? ' · ' + (x.size / 1048576).toFixed(1) + ' MB' : '')) + '</span></div>' + (x.about ? '<p>' + esc(String(x.about).slice(0, 180)) + '…</p>' : '') + '</div>' +
         '<div class="rdrb"><button class="btn small violet" data-act="rdRead" data-i="' + i + '">Read</button>' + (have ? '' : '<button class="btn small line" data-act="rdWant" data-i="' + i + '">' + I.plus + ' Shelf</button>') + '</div></div>';
@@ -934,6 +979,7 @@
       case 'rdWant': { var x = ui.results[+el.getAttribute('data-i')], id = bookId(x); if (!r.books[id]) { r.books[id] = { id: id, src: x.src, gid: x.gid, handle: x.handle, url: x.url, title: x.title, author: x.author, year: x.year, kind: x.src === 'gb' ? 'text' : 'pdf', shelf: 'want', added: now(), pct: 0 }; touch(r.books[id]); } O.toast('Added to Want to read', { tick: true }); O.render(); return true; }
       case 'rdOpen': O.ui.rdBook = el.getAttribute('data-id'); var bk = r.books[O.ui.rdBook]; O.go(bk && bk.kind === 'pdf' ? 'rpdf' : 'reader'); return true;
       case 'rdListen': if (el.getAttribute('data-id')) { O.ui.rdBook = el.getAttribute('data-id'); O.go('reader'); setTimeout(listen, 600); } else listen(); return true;
+      case 'rdRetrySearch': search(); return true;
       case 'rdRetry': ui.openErr = ''; O.render(); return true;
       case 'rdCh': stopTts(); b.pos = { ch: +el.getAttribute('data-v'), p: 0 }; touch(b); O.render(); scroller().scrollTop = 0; return true;
       case 'rdFinish': b.shelf = 'done'; b.pct = 1; touch(b); O.toast('Finished! Well done.', { tick: true }); O.go('reading'); return true;

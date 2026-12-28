@@ -21,7 +21,8 @@ final class Feeds {
             try {
                 c = (HttpURLConnection) new URL(u).openConnection();
                 c.setInstanceFollowRedirects(false);
-                c.setConnectTimeout(12000); c.setReadTimeout(20000);
+                boolean slow = u.contains("gutendex.com") || u.contains("library.oapen.org") || u.contains("gutenberg.org/ebooks/search");
+                c.setConnectTimeout(slow ? 20000 : 12000); c.setReadTimeout(slow ? 40000 : 20000);
                 c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36");
                 c.setRequestProperty("Accept", "*/*");
                 if (headersJson != null && headersJson.length() > 2) {
