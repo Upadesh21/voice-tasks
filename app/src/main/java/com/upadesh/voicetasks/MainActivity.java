@@ -194,6 +194,7 @@ public class MainActivity extends Activity implements Recorder.Listener {
     @Override
     protected void onPause() {
         super.onPause();
+        if (ink != null) ink.reset();
         if (recorder.isActive()) {
             recorder.cancel();
             js("App.onVoiceDone(false,'','You left the app, so recording stopped.')");

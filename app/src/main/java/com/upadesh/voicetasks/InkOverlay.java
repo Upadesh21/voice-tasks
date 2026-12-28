@@ -29,7 +29,7 @@ public class InkOverlay extends View {
     private final java.util.ArrayList<float[]> segs = new java.util.ArrayList<>();   // x0,y0,x1,y1,w for pressure pen
     private final StringBuilder pts = new StringBuilder();
     private float lx, ly, sx, sy;
-    private boolean drawing = false, pendingClear = false;
+    private boolean drawing = false, pendingClear = false, stylus = false;
     private long lastMove = 0;
 
     public InkOverlay(Context c, Sink sink) {
@@ -57,6 +57,9 @@ public class InkOverlay extends View {
             color = Color.parseColor(o.optString("color", "#22306E"));
         } catch (Exception e) { on = false; }
     }
+
+    /** The app went to the background mid-stroke: drop it so the next pen-down starts clean. */
+    void reset() { drawing = false; path.reset(); segs.clear(); pts.setLength(0); invalidate(); }
 
     void clearInk() {
         if (drawing) { pendingClear = false; return; }
@@ -102,6 +105,7 @@ public class InkOverlay extends View {
             case MotionEvent.ACTION_DOWN: {
                 if (Build.VERSION.SDK_INT >= 30) requestUnbufferedDispatch(e);
                 drawing = true;
+                stylus = e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS;
                 path.reset(); segs.clear(); pts.setLength(0);
                 float x = e.getX(), y = e.getY(), p = pressure ? e.getPressure() : 0.55f;
                 lx = sx = x; ly = sy = y;
@@ -130,6 +134,7 @@ public class InkOverlay extends View {
                     JSONObject o = new JSONObject();
                     o.put("p", new JSONArray("[" + pts + "]"));
                     o.put("held", held);
+                    o.put("stylus", stylus);
                     o.put("cancel", e.getActionMasked() == MotionEvent.ACTION_CANCEL);
                     sink.onStroke(o.toString());
                 } catch (Exception ignored) { }

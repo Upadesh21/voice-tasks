@@ -1537,3 +1537,4 @@ html:not(.pdfdraw) .pdfink { pointer-events: none; }
 .rdtop .pgrow { display: flex; gap: 14px; align-items: center; } .rdtop .pgrow > div { display: flex; flex-direction: column; gap: 2px; } .rdtop .pgrow span { font-size: 12px; color: var(--muted); }
 .rdtext.font-serif { font-family: Georgia, 'Noto Serif', 'Source Serif 4', 'Times New Roman', serif; }
 .rdtop .pgrow .wring { display: inline-grid; } .rdtop .pgrow .wring > span { display: inline-flex; color: var(--ink); } .rdtop .pgrow .wring b { font-size: 13px; }
+.inkhand.on { background: var(--accentbg, #E3F2EE); color: var(--link); }

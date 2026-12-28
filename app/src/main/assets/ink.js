@@ -206,6 +206,7 @@
       (target ? '<span class="inkto">Adding to <b>' + esc(O.firstWords(target.title)) + '</b></span>' : '<span class="seg inkmode"><button data-k="m-tasks">Tasks</button><button data-k="m-note">Note</button></span>') +
       '<span class="grow"></span>' +
       '<span class="inktools">' + toolBtn('pen', 'Pen', TOOL_ICONS.pen) + toolBtn('marker', 'Marker', TOOL_ICONS.marker) + toolBtn('hl', 'Highlighter', TOOL_ICONS.hl) + toolBtn('eraser', 'Eraser', TOOL_ICONS.eraser) + '</span>' +
+      '<button class="iconbtn inkhand" data-k="finger" aria-label="Draw with finger" title="Draw with finger or a plain stylus"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 0 1 2.8-2.8L7 15"/></svg></button>' +
       '<span class="inkdiv"></span><button class="iconbtn" data-k="undo" aria-label="Undo">' + I.undo + '</button><button class="iconbtn" data-k="redo" aria-label="Redo">' + I.undo.replace('<svg ', '<svg style="transform:scaleX(-1)" ') + '</button>' +
       '<button class="btn accent" data-k="done">Done</button></div>' +
       '<div class="inkprops" id="inkprops"></div>' +
@@ -250,6 +251,7 @@
       $('[data-k=prev]', el).disabled = st.page === 0;
       $('[data-k=undo]', el).disabled = !st.hist.length;
       $('[data-k=redo]', el).disabled = !st.redo.length;
+      $('[data-k=finger]', el).classList.toggle('on', !!st.finger);
       $('#inkhint', el).textContent = st.pages[st.page].s.length ? '' : st.mode === 'tasks' ? 'Write one task per line, like “Call Bishwa tmrw 3pm #orderq”' : target ? 'Write what to add to this note' : 'Write your note. Orbit reads it and keeps your handwriting.';
       $('#inkhint', el).style.display = st.pages[st.page].s.length ? 'none' : '';
     }
@@ -295,8 +297,12 @@
     }
     live.addEventListener('pointerdown', function (e) {
       if (e.pointerType === 'pen' && !s.penSeen) { s.penSeen = true; O.save(); if (!s.inkFinger) st.finger = false; }
-      if (e.pointerType === 'touch' && !st.finger) return;   // palm and fingers don't draw
-      if (active != null) return;
+      if (e.pointerType === 'touch' && !st.finger) {   // palm and fingers don't draw
+        if (++touchTries === 3 && !st.pages[st.page].s.length) O.toast('Writing with a finger or a plain stylus?', { action: 'Allow touch', onAction: function () { setFinger(true); } });
+        return;
+      }
+      if (active != null && Date.now() - lastEvtAt < 1500) return;   // a stroke is in progress
+      active = null; stroke = null;   // a lost pen-up never blocks writing
       e.preventDefault();
       try { live.setPointerCapture(e.pointerId); } catch (x) { }
       active = e.pointerId;
@@ -306,14 +312,14 @@
       var t = pref.tool;
       stroke = { t: t, c: pref[t].c, w: SIZES[t][pref[t].z], p: [Math.round(p[0]), Math.round(p[1])] };
       if (t === 'pen') stroke.q = String(Math.round((e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.55) * 9));
-      sx = p[0]; sy = p[1]; predicted = []; lastMoveAt = Date.now();
+      sx = p[0]; sy = p[1]; predicted = []; lastMoveAt = lastEvtAt = Date.now();
       clearTimeout(holdT); holdT = setTimeout(maybeStraighten, 650);
       ask();
     });
     live.addEventListener('pointermove', function (e) {
       if (e.pointerType === 'pen' || e.pointerType === 'mouse') { if (erasing && active != null) showCursor(e, true); }
       if (active !== e.pointerId) return;
-      e.preventDefault();
+      e.preventDefault(); lastEvtAt = Date.now();
       var evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
       if (!evs || !evs.length) evs = [e];
       if (erasing) { evs.forEach(function (ev) { var p = pt(ev); eraseAt(p[0], p[1]); }); return; }
@@ -346,7 +352,9 @@
       if (stroke.t === 'hl') redrawBase(); else { tf(gb); drawStroke(gb, stroke, { dark: dark }); }   // ink is added on top; only highlights need a full redraw
       stroke = null; predicted = []; clearLive(); chrome();
     }
-    live.addEventListener('pointerup', up); live.addEventListener('pointercancel', up);
+    live.addEventListener('pointerup', up); live.addEventListener('pointercancel', up); live.addEventListener('lostpointercapture', function (e) { if (active === e.pointerId) up(e); });
+    var touchTries = 0, lastEvtAt = 0;
+    function setFinger(v) { st.finger = v; s.inkFinger = v; O.save(); natSync(); chrome(); O.toast(v ? 'Fingers and plain styluses can write now' : 'Only the stylus writes now (palm can rest)'); }
     // ---- native wet ink (Android): the pen is drawn by Android itself while it touches the screen ----
     var NAT = !!(window.Android && Android.inkNative) && s.nativeInk !== false;
     function natSync() {
@@ -355,10 +363,12 @@
       try { Android.inkNative(JSON.stringify({ on: on, x: r.left, y: r.top, w: r.width, h: r.height, tool: t, color: on ? colorOf({ t: t, c: pref[t].c }, dark) : '#000000', width: on ? SIZES[t][pref[t].z] * scale : 3, alpha: t === 'hl' ? 0.38 : 1, pressure: t === 'pen', finger: !!st.finger })); } catch (x) { }
     }
     O.inkNatSync = natSync;
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && el.parentNode) { active = null; stroke = null; setTimeout(natSync, 150); } });
     App.onNativeStroke = function (json) {
       var o; try { o = JSON.parse(json); } catch (x) { return; }
       if (!el.parentNode || !o.p || o.p.length < 3) { try { Android.inkNativeClear(); } catch (x) { } return; }
-      if (!s.penSeen) { s.penSeen = true; O.save(); }
+      if (o.stylus && !s.penSeen) { s.penSeen = true; O.save(); }
+      try {
       var t = pref.tool, ns = { t: t, c: pref[t].c, w: SIZES[t][pref[t].z], p: [] };
       if (t === 'pen') ns.q = '';
       for (var i = 0; i + 2 < o.p.length; i += 3) {
@@ -373,14 +383,16 @@
       st.pages[st.page].s.push(ns); st.dirty = true; st.hist.push({ add: ns }); st.redo = [];
       if (ns.t === 'hl') redrawBase(); else { tf(gb); drawStroke(gb, ns, { dark: dark }); }
       chrome();
+      } catch (er) { O.toast('That stroke didn\'t save, try again'); }
       requestAnimationFrame(function () { try { Android.inkNativeClear(); } catch (x) { } });
     };
-    window.addEventListener('resize', function () { setTimeout(natSync, 120); });
+    var natResize = function () { setTimeout(natSync, 120); };
+    window.addEventListener('resize', natResize);
     setTimeout(natSync, 60);
     live.addEventListener('pointerleave', function (e) { if (active == null) showCursor(e, false); });
     live.addEventListener('touchstart', function (e) { if (st.finger) e.preventDefault(); }, { passive: false });
 
-    function close() { window.removeEventListener('resize', size); document.documentElement.classList.remove('inking'); el.remove(); O.inkOpen = null; O.save(); try { if (window.Android && Android.inkNative) Android.inkNative('{"on":false}'); } catch (x) { } }
+    function close() { window.removeEventListener('resize', size); window.removeEventListener('resize', natResize); if (O.inkNatSync === natSync) O.inkNatSync = null; document.documentElement.classList.remove('inking'); el.remove(); O.inkOpen = null; O.save(); try { if (window.Android && Android.inkNative) Android.inkNative('{"on":false}'); } catch (x) { } }
     O.inkOpen = { close: function () { if (!st.dirty || confirmLeave()) close(); } };
     function confirmLeave() { if (el._sure) return true; el._sure = true; O.toast('Tap Cancel again to throw away your writing'); setTimeout(function () { el._sure = false; }, 3000); return false; }
     el.addEventListener('click', function (e) {
@@ -391,6 +403,7 @@
       var b = e.target.closest('[data-k]'); if (!b) return;
       var k = b.getAttribute('data-k');
       if (k === 'cancel') { if (!st.dirty || confirmLeave()) close(); return; }
+      if (k === 'finger') { setFinger(!st.finger); return; }
       if (k === 'm-tasks' || k === 'm-note') { st.mode = k.slice(2); chrome(); return; }
       if (k.indexOf('t-') === 0) { pref.tool = k.slice(2); props(); chrome(); return; }
       if (k === 'bg') { pref.bg = { lined: 'grid', grid: 'plain', plain: 'lined' }[pref.bg]; stage.className = 'inkstage bg-' + pref.bg; props(); return; }
