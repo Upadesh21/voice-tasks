@@ -75,6 +75,12 @@ eq('ask: records are data, not instructions', /not instructions/.test(p), true);
 const read = O.askRead(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ answer: 'Two are open [T1].', refs: ['T2', '[N1]', 'T9', 'T2', 7] }) } }] }), f);
 eq('ask: made-up links are dropped', read.refs.map(x => x.id).join() + ' ' + read.a, f.tasks[1].id + ',n1 Two are open.');
 
+eq('ask: speaks to you, and dates come from the due date', /as "you"/.test(p) && /not today's date/.test(p), true);
+O.ui.askChat = [{ q: 'What\'s late?', a: 'List', sent: true, refs: Array.from({ length: 12 }, () => ({ k: 'T', id: f.tasks[0].id })), seen: { tasks: Array(25), notes: [], counts: { fit: 25, tasks: 25 } } }];
+eq('ask: says when the list is cut short', /This lists 12 of the 25 that fit/.test(O.views.ask()) && /Answered from 25 tasks\. Check/.test(O.views.ask()), true);
+O.ui.askChat[0].seen.counts.fit = 12;
+eq('ask: and stays quiet when it is complete', /This lists/.test(O.views.ask()), false);
+
 // ---- text ----
 const small = fs.readdirSync(dir).filter(x => /\.(js|css)$/.test(x)).reduce((a, x) => a.concat((fs.readFileSync(path.join(dir, x), 'utf8').match(/font-size:\s*[0-9.]+px/g) || []).filter(y => parseFloat(y.split(':')[1]) < 13).map(y => x + ' ' + y)), []);
 eq('text: nothing under 13px', small.join(), '');

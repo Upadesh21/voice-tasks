@@ -381,7 +381,7 @@ input[type=time].sel { width: 112px; padding: 0 6px; }
 .lrow { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line2); font-size: 13.5px; }
 .lrow:first-child { border-top: 0; }
 .tick { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--accent); }
-.ringo { width: 9px; height: 9px; border-radius: 50%; border: 4.5px solid; flex: none; }
+.ringo { width: 9px; height: 9px; border-radius: 50%; border: 5px solid; flex: none; }
 
 /* setup */
 .setup { max-width: 460px; margin: 0 auto; padding: 28px 22px 120px; }
@@ -1641,3 +1641,5 @@ html.dark .habmap i.l1, html.dark .habkey i.l1 { background: #23504A; } html.dar
 .wh { flex-wrap: wrap; row-gap: 2px; } .wh b { white-space: nowrap; }
 .wcard .hgrid { flex-wrap: wrap; } .wcard .hg { margin: 0 auto; } .wcard .hms { flex: 1 1 200px; }
 .hm small, .hm i { white-space: normal; overflow: visible; }
+.banner + .wboard { margin-top: 12px; }
+.askmore { margin-top: 10px; font-size: 13px; font-weight: 600; color: var(--amber); }
