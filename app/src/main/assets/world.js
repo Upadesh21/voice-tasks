@@ -95,7 +95,7 @@
         '<input class="inp" id="tzq" placeholder="10am ET tomorrow, 3pm PT, 8:45pm" value="' + esc(st.q) + '" autocomplete="off">' +
         '<div class="tzrows">' + ZONES.map(function (z) { var p = t ? parts(t, z.tz) : null; return '<div class="tzrow"><span>' + z.name + '</span><b>' + (p ? fmt12(p.h, p.mi) + ' · ' + p.wd : '—') + '</b></div>'; }).join('') + '</div>' +
         '<div class="row2" style="margin-top:12px"><button class="btn line" data-tc="copy"' + (t ? '' : ' disabled') + '>Copy</button><button class="btn accent" data-tc="task" style="flex:1"' + (t ? '' : ' disabled') + '>' + I.plus + ' Make a task at this time</button></div>' +
-        '<p style="font-size:12px;color:var(--faint);margin:10px 2px 0">Tip: type “call Ram 10am ET” in the bar, and the task is set to the right Kathmandu time.</p>';
+        '<p style="font-size:13px;color:var(--faint);margin:10px 2px 0">Tip: type “call Ram 10am ET” in the bar, and the task is set to the right Kathmandu time.</p>';
       var q = $('#tzq', sc); q.focus(); q.setSelectionRange(q.value.length, q.value.length);
       sc._t = t;
     }
@@ -190,7 +190,7 @@
       $('#snd', sc).innerHTML = '<div class="sheethead"><button class="btn ghost" data-close style="padding:0">Cancel</button><b>Send to a teammate</b><span style="width:50px"></span></div>' +
         '<div class="sendppl">' + list.map(function (n) { return '<button class="sendp' + (n === st.name ? ' on' : '') + '" data-sp="' + esc(n) + '"><span>' + esc(n.charAt(0).toUpperCase()) + '</span>' + esc(n.split(' ')[0]) + '</button>'; }).join('') + '<button class="sendp add" data-sp=""><span>' + I.plus + '</span>New</button></div>' +
         (st.adding || !list.length ? '<div class="row2" style="margin:8px 0"><input class="inp" id="snd-n" placeholder="Name, e.g. Prakriti" style="flex:1"><button class="btn line" data-snd="addp">Add</button></div>' : '') +
-        (st.name ? '<div class="row2" style="margin:4px 0 10px;font-size:12.5px;color:var(--muted)">' + I.wa + '<span class="grow">' + (phone ? 'WhatsApp ' + esc(phone) : 'No number saved: WhatsApp will ask who to send to') + '</span><button class="btn small ghost" data-snd="phone">' + (phone ? 'Change' : 'Add number') + '</button></div>' : '') +
+        (st.name ? '<div class="row2" style="margin:4px 0 10px;font-size:13px;color:var(--muted)">' + I.wa + '<span class="grow">' + (phone ? 'WhatsApp ' + esc(phone) : 'No number saved: WhatsApp will ask who to send to') + '</span><button class="btn small ghost" data-snd="phone">' + (phone ? 'Change' : 'Add number') + '</button></div>' : '') +
         '<div class="label" style="margin:6px 2px">Message</div>' +
         '<textarea class="inp sendmsg" id="snd-t" rows="6">' + esc(st.text) + '</textarea>' +
         '<div class="chips" style="margin-top:8px">' + (st.busy ? '<span class="chip shim">✦ Rewriting…</span>' : '<button class="chip" data-snd="short">✦ Shorter</button><button class="chip" data-snd="polite">✦ More polite</button><button class="chip" data-snd="nepali">Nepali</button>') + '</div>' +
@@ -269,7 +269,7 @@
       var here = local[f.id];
       return '<div class="tfile"><span class="tfi">' + fileIcon(f) + '</span><div class="grow"><b>' + esc(f.name) + '</b><small>' + fsize(f.size || 0) + (here ? '' : ' · on your other device, coming over Wi-Fi') + '</small></div>' + (here ? '<button class="btn small ghost" data-tx="fopen:' + esc(f.id) + '">Open</button>' : '') + '<button class="btn small ghost" data-tx="fdel:' + esc(f.id) + '" aria-label="Remove ' + esc(f.name) + '">' + I.close + '</button></div>';
     }).join('') + '</div>';
-    if (has('attachFiles')) h += '<div class="chips" style="margin-top:6px"><button class="chip" data-tx="att:image">' + I.img + ' Photo</button><button class="chip" data-tx="att:any">' + I.file + ' File</button>' + (O.S().groqKey || O.S().apiKey ? '<button class="chip" data-tx="att:voice">' + I.mic + ' Voice memo</button>' : '') + '</div><div style="font-size:11.5px;color:var(--faint);margin-top:6px">Kept on this device and copied to your other device over Wi-Fi. Nothing goes to Google Drive.</div>';
+    if (has('attachFiles')) h += '<div class="chips" style="margin-top:6px"><button class="chip" data-tx="att:image">' + I.img + ' Photo</button><button class="chip" data-tx="att:any">' + I.file + ' File</button>' + (O.S().groqKey || O.S().apiKey ? '<button class="chip" data-tx="att:voice">' + I.mic + ' Voice memo</button>' : '') + '</div><div style="font-size:13px;color:var(--faint);margin-top:6px">Kept on this device and copied to your other device over Wi-Fi. Nothing goes to Google Drive.</div>';
     h += '</div>';
     var acts = '';
     if (!t.done) acts += '<button class="chip" data-tx="send">' + I.wa + ' Send to a teammate</button>';
@@ -394,7 +394,7 @@
         [['onlyMine', 'Only requests for me', 'Skip chit-chat and messages for others'], ['review', 'Review before adding', 'Tasks wait in Home › Needs your attention'], ['tickDone', 'Tick off when they reply “done”', 'For tasks you sent to a teammate']].map(function (o) {
           return '<div class="srow"><div class="sl"><b>' + o[1] + '</b><small>' + o[2] + '</small></div><button class="switch' + (ws[o[0]] !== false ? ' on' : '') + '" role="switch" aria-checked="' + (ws[o[0]] !== false) + '" data-act="waOpt" data-key="' + o[0] + '"></button></div>';
         }).join('') +
-        '<div style="font-size:11.5px;color:var(--faint);margin:8px 2px">Muted chats, and chats you have open, are not seen. Message text is sent to your AI service to find tasks.</div>';
+        '<div style="font-size:13px;color:var(--faint);margin:8px 2px">Muted chats, and chats you have open, are not seen. Message text is sent to your AI service to find tasks.</div>';
     }
     return h + '</div>';
   };

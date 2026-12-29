@@ -158,6 +158,15 @@
   };
   O.flush = function () { if (saveTimer) O.save(true); };
 
+  // ---------- text matching (search and Ask Orbit) ----------
+  O.norm = function (s) { return String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/\bn\b/g, 'and').replace(/[^a-z0-9\u0900-\u097f]+/g, ' ').trim(); };
+  O.lev1 = function (a, b) { // true if edit distance is 0 or 1
+    if (Math.abs(a.length - b.length) > 1) return false;
+    var i = 0, j = 0, e = 0;
+    while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++e > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
+    return e + (a.length - i) + (b.length - j) <= 1;
+  };
+
   // ---------- task queries ----------
   O.all = function () { return O.data.tasks.filter(function (t) { return !t.deleted; }); };
   O.get = function (id) { for (var i = 0; i < O.data.tasks.length; i++) if (O.data.tasks[i].id === id) return O.data.tasks[i]; return null; };

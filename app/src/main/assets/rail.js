@@ -35,7 +35,7 @@
       var a = O.addDays(t0, d), b = O.addDays(t0, d + 1);
       var ts = O.open().filter(function (t) { return t.due && (t.due >= a || d === 0) && t.due < b; }).sort(O.byDue);
       out.push('<div class="rday"><div class="rdh"><b>' + (d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : O.WD[new Date(a).getDay()]) + '</b><span>' + new Date(a).getDate() + ' ' + O.MO[new Date(a).getMonth()] + '</span></div>' +
-        (ts.length ? ts.slice(0, 4).map(function (t) { return '<button class="rtask" data-act="open" data-id="' + esc(t.id) + '"><i style="background:' + esc(O.color(t.area)) + '"></i><span class="grow">' + esc(t.title) + '</span><em>' + (O.hasTime(t) ? esc(O.fmtTime(t.due)) : '') + '</em></button>'; }).join('') + (ts.length > 4 ? '<div class="wsmall">+' + (ts.length - 4) + ' more</div>' : '') : '<div class="wsmall">Nothing planned</div>') + '</div>');
+        (ts.length ? ts.slice(0, 4).map(function (t) { return '<button class="rtask" data-act="open" data-id="' + esc(t.id) + '"><i style="background:' + esc(O.color(t.company)) + '"></i><span class="grow">' + esc(t.title) + '</span><em>' + (O.hasTime(t) ? esc(O.fmtTime(t.due)) : '') + '</em></button>'; }).join('') + (ts.length > 4 ? '<div class="wsmall">+' + (ts.length - 4) + ' more</div>' : '') : '<div class="wsmall">Nothing planned</div>') + '</div>');
     }
     return '<div class="wcard rcard">' + hd(I.calendar || I.clock, O.ui.view === 'upcoming' ? 'Next 3 days' : 'Coming up') + out.join('') + '</div>';
   }

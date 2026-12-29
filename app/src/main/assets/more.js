@@ -17,7 +17,7 @@
   O.renderAISettings = function () {
     var s = O.S(), order = (s.providers || ['groq', 'gemini', 'cerebras', 'mistral']).filter(function (k) { return PROV[k]; });
     Object.keys(PROV).forEach(function (k) { if (order.indexOf(k) < 0) order.push(k); });
-    var h = '<div class="sec"><h3>AI services · tried in this order</h3><p style="font-size:12px;color:var(--faint);margin:-4px 0 6px">If one is busy or out of free quota, Orbit moves to the next. Keys stay on your devices and are left out of backups.</p>';
+    var h = '<div class="sec"><h3>AI services · tried in this order</h3><p style="font-size:13px;color:var(--faint);margin:-4px 0 6px">If one is busy or out of free quota, Orbit moves to the next. Keys stay on your devices and are left out of backups.</p>';
     h += order.map(function (k, i) {
       var p = PROV[k], on = !!s[p.key];
       return '<div class="srow provrow"><span class="provic"><b>' + p.letter + '</b><i class="' + (on ? 'on' : '') + '"></i></span><div class="sl"><b>' + (i + 1) + '. ' + p.name + '</b><small>' + esc(p.what) + '</small></div>' +
@@ -43,9 +43,9 @@
     var sc = O.sheet('<div class="sheethead"><b>' + p.name + ' key</b><button class="btn ghost" data-close>Close</button></div>' +
       '<p class="sub" style="margin-top:0">' + esc(p.what) + '. Free tier.</p>' +
       '<div class="field"><label for="pk-v">Key</label><input class="inp" id="pk-v" type="password" autocomplete="off" spellcheck="false" value="' + esc(cur) + '" placeholder="' + esc(p.ph) + '"></div>' +
-      '<div id="pk-st" style="font-size:12.5px;min-height:18px;color:var(--muted)"></div>' +
+      '<div id="pk-st" style="font-size:13px;min-height:18px;color:var(--muted)"></div>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px"><button class="btn ghost" style="color:var(--link);padding:0" data-url="' + p.url + '">Get a free key ›</button><div style="display:flex;gap:8px">' + (cur ? '<button class="btn danger" data-remove>Remove</button>' : '') + '<button class="btn line" data-test>Test</button><button class="btn dark" data-save>Save</button></div></div>' +
-      '<p style="font-size:12px;color:var(--muted);margin-top:14px;line-height:1.5">Stored only on your devices, synced over your own Wi-Fi, and never put in backups or exports.' + (k === 'gemini' ? ' On the free tier, Google may use what you send to improve its products.' : '') + '</p>');
+      '<p style="font-size:13px;color:var(--muted);margin-top:14px;line-height:1.5">Stored only on your devices, synced over your own Wi-Fi, and never put in backups or exports.' + (k === 'gemini' ? ' On the free tier, Google may use what you send to improve its products.' : '') + '</p>');
     sc.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
       if (b.hasAttribute('data-close')) return O.closeSheet();

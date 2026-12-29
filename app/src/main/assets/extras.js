@@ -109,8 +109,8 @@
   };
 
   function areaChips(n) {
-    return (n.area ? '<span class="nchip" style="background:' + esc(tint(n.area)[1]) + ';color:' + esc(darker(O.color(n.area))) + '">' + esc(n.area) + '</span>' : '') +
-      (n.department ? '<span class="nchip" style="background:' + esc(tint(n.area)[0]) + ';border:1px solid ' + esc(tint(n.area)[1]) + ';color:#5B5244">' + esc(n.department) + '</span>' : '') +
+    return (n.area ? '<span class="nchip nchipdot"><i style="background:' + esc(O.color(n.area)) + '"></i>' + esc(n.area) + '</span>' : '') +
+      (n.department ? '<span class="nchip nchipdot">' + esc(n.department) + '</span>' : '') +
       '<button class="nchip add" data-nact="move">' + (n.area ? 'Change' : '+ Area') + '</button>';
   }
   function darker(c) {
@@ -145,7 +145,7 @@
       else h += '<div class="nhint">Tap a line to make a task from just that line.</div>';
       if (s.notesKeepRaw !== false && n.raw && n.tidied && plain(n.raw) !== plain(n.body)) h += '<details class="nraw"><summary>' + (n.source === 'voice' ? 'What you said' : 'Your original words') + '</summary><div>' + esc(n.raw) + '</div></details>';
     }
-    if (tasks.length) h += '<div class="ntasks"><div class="label" style="margin-bottom:6px">Tasks from this note · ' + tasks.length + '</div>' + tasks.map(function (t) { return '<button class="ntask" data-nact="openTask" data-id="' + esc(t.id) + '"><span class="ringo' + (t.done ? ' d' : '') + '" style="border-color:' + esc(O.color(t.company)) + ';' + (t.done ? 'background:' + esc(O.color(t.company)) : '') + '"></span><span style="flex:1;min-width:0;text-align:left;' + (t.done ? 'text-decoration:line-through;color:var(--faint)' : '') + '">' + esc(t.title) + '</span><span style="font-size:11.5px;color:var(--faint)">' + esc(t.done ? 'Done' : O.fmtWhen(t) || 'No date') + '</span></button>'; }).join('') + '</div>';
+    if (tasks.length) h += '<div class="ntasks"><div class="label" style="margin-bottom:6px">Tasks from this note · ' + tasks.length + '</div>' + tasks.map(function (t) { return '<button class="ntask" data-nact="openTask" data-id="' + esc(t.id) + '"><span class="ringo' + (t.done ? ' d' : '') + '" style="border-color:' + esc(O.color(t.company)) + ';' + (t.done ? 'background:' + esc(O.color(t.company)) : '') + '"></span><span style="flex:1;min-width:0;text-align:left;' + (t.done ? 'text-decoration:line-through;color:var(--faint)' : '') + '">' + esc(t.title) + '</span><span style="font-size:13px;color:var(--faint)">' + esc(t.done ? 'Done' : O.fmtWhen(t) || 'No date') + '</span></button>'; }).join('') + '</div>';
     h += '</div>';
     h += '<form class="addnote" data-addnote><input id="n-add" placeholder="Add to this note…" autocomplete="off" aria-label="Add to this note"><button type="button" class="addmic" data-nact="addInk" aria-label="Write with your stylus">' + (I.ink || I.pen) + '</button><button type="button" class="addmic" data-nact="addVoice" aria-label="Speak to add">' + I.mic.replace(/20/g, '16') + '</button></form>';
     return h;
@@ -154,7 +154,7 @@
     var n = O.note(id);
     if (!n) { O.closeSheet(); return; }
     pg.innerHTML = '<div class="nphead"><button class="iconbtn" data-nact="close" aria-label="Back">' + I.back + '</button><span style="flex:1"></span>' +
-      '<button class="iconbtn" data-nact="pin" aria-label="' + (n.pinned ? 'Unpin' : 'Pin') + '" style="' + (n.pinned ? 'color:var(--orange)' : '') + '">' + I.pin + '</button>' +
+      '<button class="iconbtn" data-nact="pin" aria-label="' + (n.pinned ? 'Unpin' : 'Pin') + '" style="' + (n.pinned ? 'color:var(--link)' : '') + '">' + I.pin + '</button>' +
       '<button class="iconbtn" data-nact="edit" aria-label="Edit">' + I.pen + '</button>' +
       '<button class="iconbtn" data-nact="delete" aria-label="Delete">' + I.trash + '</button>' +
       '<button class="btn small dark" data-nact="totask">✓ Turn into task</button></div><div class="npscroll">' + noteDetail(n, { phone: true }) + '</div>';
@@ -267,7 +267,7 @@
       var dateStr = d.due ? O.dayKey(d.due) : '', timeStr = d.due && d.hasTime ? pad(new Date(d.due).getHours()) + ':' + pad(new Date(d.due).getMinutes()) : '';
       var a = O.area(d.company);
       $('#ntt', sc).innerHTML = '<div class="sheethead"><button class="btn ghost" data-close style="padding:0">Cancel</button><b>New task from note</b><button class="btn dark small" data-add' + (st.busy ? ' disabled' : '') + '>Add</button></div>' +
-        (st.busy ? '<div class="banner violet shim" style="margin:0 0 10px">' + I.spark + '<span class="grow">Writing the task from your note…</span></div>' : st.via ? '<div style="font-size:12px;color:var(--link);font-weight:600;margin-bottom:8px">✦ Tidied by ' + esc(st.via) + ' from your note</div>' : '') +
+        (st.busy ? '<div class="banner violet shim" style="margin:0 0 10px">' + I.spark + '<span class="grow">Writing the task from your note…</span></div>' : st.via ? '<div style="font-size:13px;color:var(--link);font-weight:600;margin-bottom:8px">✦ Tidied by ' + esc(st.via) + ' from your note</div>' : '') +
         '<textarea class="titleinput" id="nt-title" rows="1">' + esc(d.title) + '</textarea>' +
         '<div class="field"><label for="nt-notes">Description</label><textarea class="inp" id="nt-notes">' + esc(d.notes || '') + '</textarea></div>' +
         '<div class="field"><div class="flabel">Area</div><div class="chips">' + s.areas.map(function (x) { return '<button class="chip' + (d.company === x.name ? ' solid' : '') + '" data-ta="' + esc(x.name) + '" style="' + (d.company === x.name ? 'background:' + esc(x.color) : '') + '">' + esc(x.name) + '</button>'; }).join('') + '</div>' +
@@ -339,7 +339,7 @@
     return '<button class="ncard ' + fontClass() + (on ? ' on' : '') + '" data-noteid="' + esc(n.id) + '" style="--nbg:' + tn[0] + ';--nline:' + tn[1] + ';--nedge:' + esc(c) + '">' +
       '<div class="nct"><span class="nctitle">' + (n.pinned ? '📌 ' : '') + esc(n.title) + '</span><span class="nctime">' + esc(fmtNoteTime(n.created)) + '</span></div>' +
       '<div class="ncp">' + (O.ui.tidying === n.id ? '<span class="shim">Tidying…</span>' : esc(O.notePreview(n))) + '</div>' +
-      '<div class="ncm">' + (n.area ? '<span class="nchip sm" style="background:' + esc(tint(n.area)[1]) + ';color:' + esc(darker(c)) + '">' + esc(n.area) + '</span>' : '') + (n.source === 'voice' ? '<span>🎙 voice</span>' : n.ink && n.ink.length ? '<span>✎ handwritten</span>' : '') + (nt ? '<span style="color:var(--green)">✓ ' + nt + ' task' + (nt > 1 ? 's' : '') + '</span>' : '') + '</div></button>';
+      '<div class="ncm">' + (n.area ? '<span class="nchip sm nchipdot"><i style="background:' + esc(c) + '"></i>' + esc(n.area) + '</span>' : '') + (n.source === 'voice' ? '<span>🎙 voice</span>' : n.ink && n.ink.length ? '<span>✎ handwritten</span>' : '') + (nt ? '<span style="color:var(--green)">✓ ' + nt + ' task' + (nt > 1 ? 's' : '') + '</span>' : '') + '</div></button>';
   }
   function filteredNotes() {
     var f = O.ui.noteFilter || 'all', q = (O.ui.noteQuery || '').toLowerCase().trim();
@@ -434,7 +434,7 @@
   function openWeather(anchor) {
     O.loadWeather();
     if (O.ui.narrow) {
-      var sc = O.sheet('<div class="sheethead"><b>Weather</b><button class="btn ghost" data-close>Close</button></div><div id="wxbody">' + weatherCard(true) + '</div><p style="font-size:12px;color:var(--faint);margin-top:10px">City and °C/°F are in Settings → Notes &amp; weather.</p>');
+      var sc = O.sheet('<div class="sheethead"><b>Weather</b><button class="btn ghost" data-close>Close</button></div><div id="wxbody">' + weatherCard(true) + '</div><p style="font-size:13px;color:var(--faint);margin-top:10px">City and °C/°F are in Settings → Notes &amp; weather.</p>');
       sc.addEventListener('click', function (e) {
         if (e.target.closest('[data-close]')) return O.closeSheet();
         if (e.target.closest('[data-wxrefresh]')) { O.loadWeather(true).then(function () { var b = $('#wxbody', sc); if (b) b.innerHTML = weatherCard(true); O.render(); }); }
@@ -706,12 +706,12 @@
     if (isToday) {
       var openList = O.open().filter(function (t) { return t.due && t.due < O.today1(); }).sort(O.byDue);
       lists = '<div class="sec rise" style="padding-bottom:8px"><div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 6px"><span class="label">Still open · ' + openList.length + '</span>' + (openList.length ? '<button class="btn small dark" data-act="allTomorrow">All to tomorrow</button>' : '') + '</div>' +
-        (openList.map(function (t) { var cd = O.carriedDays(t); return '<div class="lrow" data-id="' + esc(t.id) + '"><span class="ringo" style="border-color:' + esc(O.color(t.company)) + '"></span><div style="flex:1;min-width:0"><div>' + esc(t.title) + '</div><div style="font-size:11.5px;color:' + (cd ? 'var(--orange)' : 'var(--faint)') + '">' + (cd > 1 ? 'Carried over ' + cd + ' days' : cd === 1 ? 'Carried over' : O.hasTime(t) ? O.fmtTime(t.due) : 'No time set') + '</div></div><button class="btn small ghost" style="color:var(--link);font-weight:600" data-act="toTomorrow">Tomorrow ›</button></div>'; }).join('') || '<div class="lrow" style="color:var(--faint)">Nothing left. Well done.</div>') + '</div>';
+        (openList.map(function (t) { var cd = O.carriedDays(t); return '<div class="lrow" data-id="' + esc(t.id) + '"><span class="ringo" style="border-color:' + esc(O.color(t.company)) + '"></span><div style="flex:1;min-width:0"><div>' + esc(t.title) + '</div><div style="font-size:13px;color:' + (cd ? 'var(--orange)' : 'var(--faint)') + '">' + (cd > 1 ? 'Carried over ' + cd + ' days' : cd === 1 ? 'Carried over' : O.hasTime(t) ? O.fmtTime(t.due) : 'No time set') + '</div></div><button class="btn small ghost" style="color:var(--link);font-weight:600" data-act="toTomorrow">Tomorrow ›</button></div>'; }).join('') || '<div class="lrow" style="color:var(--faint)">Nothing left. Well done.</div>') + '</div>';
     } else lists = '';
-    var doneHtml = '<div class="sec rise" style="padding-bottom:8px"><div class="label" style="margin:4px 0 6px">Done · ' + st.done + '</div>' + (st.doneList.map(function (t) { return '<div class="lrow"><span class="tick" style="background:' + esc(O.color(t.company)) + '">' + I.check + '</span><div style="min-width:0"><div>' + esc(t.title) + '</div><div style="font-size:11.5px;color:var(--faint)">' + esc(O.areaLabel(t)) + ' · ' + esc(O.fmtTime(t.doneAt)) + '</div></div></div>'; }).join('') || '<div class="lrow" style="color:var(--faint)">Nothing finished' + (isToday ? ' yet' : '') + '</div>') + '</div>';
+    var doneHtml = '<div class="sec rise" style="padding-bottom:8px"><div class="label" style="margin:4px 0 6px">Done · ' + st.done + '</div>' + (st.doneList.map(function (t) { return '<div class="lrow"><span class="tick">' + I.check + '</span><div style="min-width:0"><div>' + esc(t.title) + '</div><div style="font-size:13px;color:var(--faint)">' + esc(O.areaLabel(t)) + ' · ' + esc(O.fmtTime(t.doneAt)) + '</div></div></div>'; }).join('') || '<div class="lrow" style="color:var(--faint)">Nothing finished' + (isToday ? ' yet' : '') + '</div>') + '</div>';
     if (narrow) h += kpi + text + wline + '<div class="stack" style="gap:14px;margin-top:14px">' + week + areas + heat + lists + doneHtml + '</div>';
     else h += kpi + '<div class="sumgrid"><div class="stack" style="gap:14px">' + text + wline + lists + doneHtml + '</div><div class="stack" style="gap:14px">' + week + areas + heat + '</div></div>';
-    h += '<p style="font-size:12px;color:var(--faint);margin-top:16px">Orbit keeps the last 7 days. ' + (s.summaryOn ? 'The summary arrives every evening at ' + esc(O.fmtTime(O.atMinutes(Date.now(), O.hm(s.summaryTime)))) + '.' : 'The evening notification is off. Turn it on in Settings.') + '</p>';
+    h += '<p style="font-size:13px;color:var(--faint);margin-top:16px">Orbit keeps the last 7 days. ' + (s.summaryOn ? 'The summary arrives every evening at ' + esc(O.fmtTime(O.atMinutes(Date.now(), O.hm(s.summaryTime)))) + '.' : 'The evening notification is off. Turn it on in Settings.') + '</p>';
     return h;
   };
 

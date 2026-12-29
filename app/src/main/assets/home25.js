@@ -22,7 +22,7 @@
   I.bookmark = ICON('<path d="M6 3h12v18l-6-4-6 4z"/>');
   I.resize = ICON('<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>');
   I.rain = ICON('<path d="M7 15h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 6.5 4.3 4.3 0 0 0 7 15z"/><path d="M8 18l-1 2M12 18l-1 2M16 18l-1 2"/>');
-  var GREEN = '#0F8A5F', RED = '#D2463A', AMBER = '#C98512';
+  var GREEN = 'var(--greenink)', RED = 'var(--red)', AMBER = 'var(--amber)';
 
   // ---------------- fetching ----------------
   function get(url, headers) {
@@ -576,7 +576,7 @@
   }
   function cover(b, w, h) {
     var hue = Math.abs(b.t.split('').reduce(function (a, c) { return a * 31 + c.charCodeAt(0) | 0; }, 7)) % 360;
-    return '<div class="bcover" style="width:' + w + 'px;height:' + h + 'px;background:linear-gradient(160deg,hsl(' + hue + ',42%,34%),hsl(' + ((hue + 30) % 360) + ',48%,18%))"><span style="font-size:' + (w > 90 ? 20 : 13) + 'px">' + esc(b.t) + '</span><small>' + esc(b.a.split(' ').slice(-1)[0].toUpperCase()) + '</small></div>';
+    return '<div class="bcover" style="width:' + w + 'px;height:' + h + 'px;background:linear-gradient(160deg,hsl(' + hue + ',42%,34%),hsl(' + ((hue + 30) % 360) + ',48%,18%))"><span style="font-size:' + (w > 90 ? 20 : 13) + 'px">' + esc(b.t) + '</span>' + (w > 90 ? '<small>' + esc(b.a.split(' ').slice(-1)[0].toUpperCase()) + '</small>' : '') + '</div>';
   }
   function wBook() {
     var b = todayBook();
@@ -719,7 +719,16 @@
     }).join('') + (edit ? '<button class="wcard s2 wadd" data-act="homeAdd">' + I.plus + '<b>Add widgets</b></button>' : '') + '</div>';
     return h;
   };
-  (O.afterRender = O.afterRender || []).push(function () { O.ui.homePainted = O.ui.view === 'home'; });
+  // Each card is only as tall as what's in it; the next one moves up into the space.
+  var ROW = 4, GAP = 12, sizer = null;
+  function fit(c) { var n = Math.ceil((c.offsetHeight + GAP) / ROW); if (c._span !== n && c.offsetHeight) { c._span = n; c.style.gridRowEnd = 'span ' + n; } }
+  function pack() {
+    var b = $('.wboard'); if (sizer) sizer.disconnect(); if (!b) return;
+    b.classList.add('packed');
+    var cs = $$('.wcard', b); cs.forEach(fit);
+    if (window.ResizeObserver) { sizer = sizer || new ResizeObserver(function (l) { l.forEach(function (x) { fit(x.target); }); }); cs.forEach(function (c) { sizer.observe(c); }); }
+  }
+  (O.afterRender = O.afterRender || []).push(function () { O.ui.homePainted = O.ui.view === 'home'; pack(); });
   function addSheet() {
     var cat = O.ui.wcat || 'all', L = layout(), on = {}; L.forEach(function (x) { on[x.id] = true; });
     var list = Object.keys(W).filter(function (k) { return cat === 'all' || W[k].c === cat; });
@@ -771,7 +780,7 @@
       '<ol style="font-size:13.5px;line-height:1.7;padding-left:20px;margin:0 0 12px"><li>Open a free demo (practice) account at oanda.com.</li><li>In the account, go to <b>Manage API Access</b> and create a token.</li><li>Paste the token here. It stays on this device only.</li></ol>' +
       '<div class="field"><label for="oak">API token</label><input class="inp mono" id="oak" placeholder="' + (has ? 'Saved · paste to replace' : 'e.g. 1a2b3c…-…') + '" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
       '<div class="srow"><div class="sl"><b>This is a live (real money) account</b><small>Leave off for a demo account</small></div><button class="tog' + (s.oandaLive ? ' on' : '') + '" data-oalive role="switch" aria-checked="' + !!s.oandaLive + '"><i></i></button></div>' +
-      '<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn line" data-act="openUrl" data-url="https://www.oanda.com/demo-account/">Open OANDA</button>' + (has ? '<button class="btn danger" data-oarm>Remove</button>' : '') + '<span class="grow"></span><button class="btn dark" data-oasave>Save &amp; test</button></div><div id="oamsg" style="font-size:12.5px;margin-top:10px;color:var(--muted)"></div>');
+      '<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn line" data-act="openUrl" data-url="https://www.oanda.com/demo-account/">Open OANDA</button>' + (has ? '<button class="btn danger" data-oarm>Remove</button>' : '') + '<span class="grow"></span><button class="btn dark" data-oasave>Save &amp; test</button></div><div id="oamsg" style="font-size:13px;margin-top:10px;color:var(--muted)"></div>');
     sc.addEventListener('click', function (e) {
       if (e.target.closest('[data-close]')) return O.closeSheet();
       if (e.target.closest('[data-act=openUrl]')) { try { A().openUrl(e.target.closest('[data-act=openUrl]').getAttribute('data-url')); } catch (x) { } return; }

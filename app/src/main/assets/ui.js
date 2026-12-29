@@ -35,6 +35,7 @@
     var side = $('#side'), page = $('#page'), top = $('#top'), sc = $('#scroll');
     if (!page) { shell(); return O.render(); }
     side.innerHTML = O.renderSide();
+    var dr = $('.drawer .side'); if (dr) { var dst = dr.scrollTop; dr.innerHTML = O.renderSide(); dr.scrollTop = dst; }   // the open phone menu follows too
     top.innerHTML = '<button class="iconbtn" data-act="menu" aria-label="Menu">' + I.menu + '</button>' + syncChip() + '<span style="display:flex;gap:2px"><button class="iconbtn" data-act="focus" aria-label="Start focus">' + I.focus.replace(/16/g, '19') + '</button><button class="iconbtn" data-act="search" aria-label="Search">' + I.search + '</button></span>';
     var key = O.ui.view + '|' + (O.ui.area || '') + '|' + (O.ui.sub || '');
     var keep = key === lastView ? sc.scrollTop : 0;
@@ -306,7 +307,7 @@
     if (curM >= 0 && times.indexOf(curM) < 0) { times[3] = curM; times.sort(function (a, b) { return a - b; }); }
     var el = document.createElement('div');
     el.className = 'picker';
-    el.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><b style="font-size:14px">Change time</b><span style="font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(t.title) + '</span></div>' +
+    el.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><b style="font-size:14px">Change time</b><span style="font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(t.title) + '</span></div>' +
       '<div class="grid">' + times.map(function (m) { return '<button data-m="' + m + '" class="' + (m === curM ? 'on' : '') + '">' + O.fmtMins(m) + '</button>'; }).join('') + '</div>' +
       '<div class="row2"><button data-k="tonight">Tonight 8 PM</button><button data-k="tomorrow">Tomorrow</button><button data-k="none">No time</button></div>' +
       '<div class="row2"><input type="date" id="pk-d" value="' + (t.due ? O.dayKey(t.due) : O.dayKey()) + '"><input type="time" id="pk-t" value="' + (curM >= 0 ? ('0' + Math.floor(curM / 60)).slice(-2) + ':' + ('0' + curM % 60).slice(-2) : '') + '"><button data-k="set" style="flex:0 0 56px;background:var(--navy);color:#fff;border:0;font-weight:600">Set</button></div>';
@@ -386,8 +387,8 @@
     }
     if (old) old.remove();
     if (v.trim().length < 3) return;
-    if (O.ui.capMode === 'note' || /^note\s*:/i.test(v)) { bar.insertAdjacentHTML('afterbegin', '<div class="preview"><span class="pt" style="font-family:var(--hand)">✎ New note</span><span style="font-size:11px;color:var(--faint);margin-left:auto;white-space:nowrap">Enter to save</span></div>'); return; }
-    if (looksShared(v) && v.length > 140) { bar.insertAdjacentHTML('afterbegin', '<div class="preview"><span class="pt">Looks like a copied message</span><span class="chip">AI will read it</span><span style="font-size:11px;color:var(--faint);margin-left:auto;white-space:nowrap">Enter to review</span></div>'); pastedLong = true; return; }
+    if (O.ui.capMode === 'note' || /^note\s*:/i.test(v)) { bar.insertAdjacentHTML('afterbegin', '<div class="preview"><span class="pt" style="font-family:var(--hand)">✎ New note</span><span style="font-size:13px;color:var(--faint);margin-left:auto;white-space:nowrap">Enter to save</span></div>'); return; }
+    if (looksShared(v) && v.length > 140) { bar.insertAdjacentHTML('afterbegin', '<div class="preview"><span class="pt">Looks like a copied message</span><span class="chip">AI will read it</span><span style="font-size:13px;color:var(--faint);margin-left:auto;white-space:nowrap">Enter to review</span></div>'); pastedLong = true; return; }
     var tasks = O.splitLocal(v);
     if (!tasks.length) return;
     var t = tasks[0], chips = '';
@@ -397,7 +398,7 @@
     if (t.priority) chips += '<span class="chip red">Urgent</span>';
     if (t.repeat) chips += '<span class="chip">' + esc(P.repeatLabel(t.repeat)) + '</span>';
     if (tasks.length > 1) chips += '<span class="chip">+' + (tasks.length - 1) + ' more</span>';
-    bar.insertAdjacentHTML('afterbegin', '<div class="preview"><span class="pt">' + esc(t.title) + '</span>' + chips + '<span style="font-size:11px;color:var(--faint);margin-left:auto;white-space:nowrap">Enter to add</span></div>');
+    bar.insertAdjacentHTML('afterbegin', '<div class="preview"><span class="pt">' + esc(t.title) + '</span>' + chips + '<span style="font-size:13px;color:var(--faint);margin-left:auto;white-space:nowrap">Enter to add</span></div>');
   }
   function findTask(q) {
     q = String(q || '').toLowerCase().trim();
@@ -696,8 +697,8 @@
       if (mode === 'share') h += '<div class="label" style="margin-bottom:8px">What you shared</div><div class="shared">' + esc(text) + '</div>';
       else if (opts.seconds) h += '<div class="banner violet" style="margin-top:0">' + I.spark + '<span class="grow">' + Math.floor(opts.seconds / 60) + ' min ' + (opts.seconds % 60) + ' s of talking' + (state.tasks ? ' → ' + state.tasks.length + ' task' + (state.tasks.length === 1 ? '' : 's') : '') + '</span></div>';
       if (opts.headHtml) h += opts.headHtml;
-      if (mode === 'dump' && !opts.noteId && !opts.headHtml) h += '<div style="font-size:12.5px;color:var(--muted);margin-top:12px;line-height:1.5">Heard: “' + esc(trim(text, 400)) + '”</div>';
-      if (opts.noteId) h += '<div style="font-size:12.5px;color:var(--muted);line-height:1.5">' + (state.busy ? 'Reading your note…' : 'Untick anything you don\'t want. Each task stays linked to the note.') + '</div>';
+      if (mode === 'dump' && !opts.noteId && !opts.headHtml) h += '<div style="font-size:13px;color:var(--muted);margin-top:12px;line-height:1.5">Heard: “' + esc(trim(text, 400)) + '”</div>';
+      if (opts.noteId) h += '<div style="font-size:13px;color:var(--muted);line-height:1.5">' + (state.busy ? 'Reading your note…' : 'Untick anything you don\'t want. Each task stays linked to the note.') + '</div>';
       if (state.busy) h += '<div class="aicard shim" style="margin-top:14px;color:var(--muted)">' + (mode === 'share' ? 'Refining it into a clear task…' : 'Splitting it into tasks…') + '</div>';
       else {
         if (state.note) h += '<div class="banner ' + (state.ok ? 'green' : 'amber') + '">' + (state.ok ? I.spark : '') + '<span class="grow">' + esc(state.note) + '</span></div>';
@@ -709,7 +710,7 @@
             (t.notes && mode === 'share' ? '<div class="an">' + esc(t.notes) + '</div>' : '') + '<div class="chips">' + chips + '</div></div>' +
             (t.notes && mode === 'dump' ? '<div class="notebox">' + (opts.noteId ? '' : 'Note: ') + esc(t.notes) + '</div>' : '');
         }).join('') + '</div>';
-        if (mode === 'share') h += '<div style="font-size:12px;color:var(--muted);margin-top:12px">The original message is kept in the task\'s notes.</div>';
+        if (mode === 'share') h += '<div style="font-size:13px;color:var(--muted);margin-top:12px">The original message is kept in the task\'s notes.</div>';
       }
       $('#rv', sc).innerHTML = h;
       $$('.at', sc).forEach(autosize);
@@ -990,13 +991,7 @@
   }
 
   // ---------- search ----------
-  function norm(s) { return String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/\bn\b/g, 'and').replace(/[^a-z0-9\u0900-\u097f]+/g, ' ').trim(); }
-  function lev1(a, b) { // true if edit distance ≤ 1
-    if (Math.abs(a.length - b.length) > 1) return false;
-    var i = 0, j = 0, e = 0;
-    while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++e > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
-    return e + (a.length - i) + (b.length - j) <= 1;
-  }
+  var norm = O.norm, lev1 = O.lev1;
   function matches(text, qWords) {
     var words = norm(text).split(' ');
     return qWords.every(function (q) {
@@ -1058,12 +1053,13 @@
         g[1].forEach(function (r) {
           var i = flat.length; flat.push(r);
           var icon = r.kind === 'mynote' ? I.pen : r.kind === 'task' ? I.task : r.kind === 'done' ? I.done : r.kind === 'note' ? I.note : r.kind === 'msg' ? I.msg : r.kind === 'setting' ? I.settings : I.dict;
-          var color = r.n ? O.color(r.n.area) : r.t ? O.color(r.t.company) : r.area ? r.area.color : 'var(--violet)';
+          var color = 'var(--muted)';
           var t1 = r.n ? r.n.title : r.t ? r.t.title : r.fix ? r.fix.to : r.area ? r.area.name : r.label;
           var t2 = r.snip ? r.snip : r.t ? [O.areaLabel(r.t), r.t.done ? 'Finished ' + O.fmtDay(r.t.doneAt) : O.fmtWhen(r.t)].filter(Boolean).join(' · ') : r.fix ? 'Dictionary word · also heard as ' + r.fix.from.slice(0, 3).join(', ') : r.area ? 'Area · ' + r.area.subs.join(', ') : 'Settings';
           h += '<button class="hit' + (i === sel ? ' on' : '') + '" data-i="' + i + '"><span style="color:' + esc(color) + ';flex:none">' + icon + '</span><div style="flex:1;min-width:0"><div class="ht">' + highlight(t1, qWords) + '</div><div class="hs">' + highlight(t2, qWords) + '</div></div>' + (i === sel ? '<span class="kbd">Enter</span>' : '') + '</button>';
         });
       });
+      if (q && O.askOrbit) h += '<button class="hit askhit" data-askq><span style="color:var(--link);flex:none">' + I.spark.replace(/14/g, '18') + '</span><div style="flex:1;min-width:0"><div class="ht">Ask Orbit</div><div class="hs">' + esc(q) + '</div></div></button>';
       $('#sres', sc).innerHTML = h;
     }
     function pick(i) {
@@ -1091,6 +1087,7 @@
     function scrollSel() { var b = $('.hit.on', sc); if (b) b.scrollIntoView({ block: 'nearest' }); }
     sc.addEventListener('click', function (e) {
       if (e.target.closest('[data-close]')) return O.closeSheet();
+      if (e.target.closest('[data-askq]')) { var aq = inp.value.trim(); O.closeSheet(); O.askOrbit(aq); return; }
       var b = e.target.closest('.hit');
       if (b) pick(+b.getAttribute('data-i'));
     });
@@ -1106,7 +1103,7 @@
       '<p class="sub" style="margin-top:0">' + (isG ? 'Groq turns your voice into text in about a second (Whisper). Free: 2,000 recordings a day.' : 'Gemini sorts, dates and tidies your tasks, and writes the evening summary. Free tier.') + '</p>' +
       '<div id="kf">' + O.keyField(kind, 'Key', cur, isG ? 'gsk_…' : 'AIza…') + '</div>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px"><button class="btn ghost" style="color:var(--link);padding:0" data-act="openUrl" data-url="' + (isG ? 'https://console.groq.com/keys' : 'https://aistudio.google.com/apikey') + '">Get a free key ›</button><div style="display:flex;gap:8px">' + (cur ? '<button class="btn danger" data-remove>Remove</button>' : '') + '<button class="btn dark" data-savekey>Save</button></div></div>' +
-      '<p style="font-size:12px;color:var(--muted);margin-top:14px;line-height:1.5">The key is stored only on your devices and left out of backups.' + (isG ? '' : ' On the free tier, Google may use what you send to improve its products.') + '</p>');
+      '<p style="font-size:13px;color:var(--muted);margin-top:14px;line-height:1.5">The key is stored only on your devices and left out of backups.' + (isG ? '' : ' On the free tier, Google may use what you send to improve its products.') + '</p>');
     sc.addEventListener('click', function (e) {
       var b = e.target.closest('button');
       if (!b) return;
@@ -1142,7 +1139,7 @@
       '<div class="field"><div class="flabel">Subcategories</div><div class="chips" id="ar-subs"></div><div class="row2" style="margin-top:8px"><input class="inp" id="ar-new" placeholder="Add a subcategory" style="height:38px"><button class="btn line small" data-addsub>Add</button></div></div>' +
       '<div class="srow" style="margin-top:8px"><div class="sl"><b>Personal life area</b><small>Not work; reminders and summaries treat it separately</small></div><button class="switch' + (a.personal ? ' on' : '') + '" data-personal></button></div>' +
       '<div style="display:flex;justify-content:space-between;margin-top:16px">' + (isNew ? '<span></span>' : '<button class="btn danger" data-delarea>' + I.trash + ' Delete</button>') + '<button class="btn dark" data-savearea>Save</button></div>');
-    function drawSubs() { $('#ar-subs', sc).innerHTML = a.subs.map(function (x, k) { return '<span class="chip">' + esc(x) + '<button data-rmsub="' + k + '" aria-label="Remove" style="color:var(--faint);margin-left:2px">×</button></span>'; }).join('') || '<span style="font-size:12.5px;color:var(--faint)">None yet</span>'; }
+    function drawSubs() { $('#ar-subs', sc).innerHTML = a.subs.map(function (x, k) { return '<span class="chip">' + esc(x) + '<button data-rmsub="' + k + '" aria-label="Remove" style="color:var(--faint);margin-left:2px">×</button></span>'; }).join('') || '<span style="font-size:13px;color:var(--faint)">None yet</span>'; }
     drawSubs();
     sc.addEventListener('click', function (e) {
       var b = e.target.closest('button');
@@ -1206,7 +1203,7 @@
       '<p class="sub" style="margin-top:0">Describe your products, clients, team and how your work is split. Gemini reads all of it each time; the key names are also sent to Groq as voice hints. Keep it to a few pages so requests stay fast.</p>' +
       '<div class="field"><label for="cx-name">Name</label><input class="inp" id="cx-name" value="' + esc(s.contextName || 'orderq-context.md') + '"></div>' +
       '<div class="field"><label for="cx-text">Text</label><textarea class="inp" id="cx-text" style="min-height:220px;font-size:13.5px" placeholder="# OrderQ\nOrderQ is a restaurant tech platform…\nClients: Yak & Spice, Taaza Bistro…\nTeam: Nischal (web), Prakriti (mobile)…">' + esc(s.context || '') + '</textarea></div>' +
-      '<div style="font-size:12px;color:var(--muted);margin-top:6px" id="cx-count"></div>' +
+      '<div style="font-size:13px;color:var(--muted);margin-top:6px" id="cx-count"></div>' +
       '<div style="display:flex;justify-content:space-between;margin-top:16px;gap:8px;flex-wrap:wrap"><span style="display:flex;gap:8px"><button class="btn line" data-cximport>Import file</button>' + (s.context ? '<button class="btn danger" data-cxclear>Remove</button>' : '') + '</span><button class="btn dark" data-cxsave>Save</button></div>');
     var ta = $('#cx-text', sc);
     function count() { var n = ta.value.length; $('#cx-count', sc).textContent = n ? n.toLocaleString() + ' characters · about ' + Math.max(1, Math.ceil(n / 2500)) + ' page' + (n > 2500 ? 's' : '') + (n > 12000 ? ' · only the first ~5 pages are sent' : '') : ''; }
@@ -1271,9 +1268,9 @@
     var card = e.target.closest('.task');
     if (!card || e.target.closest('.check') || e.target.closest('.time') || card.closest('.scrim') || e.target.closest('[data-sn]')) return;
     if (e.type === 'mousedown' && e.button !== 0) return;
-    var inTimeline = !!card.closest('#timeline');
+    var inTimeline = !!card.closest('#timeline, #late') && !!$('#timeline');
     var p = pointFrom(e);
-    G = { card: card, id: card.getAttribute('data-id'), x0: p.x, y0: p.y, x: p.x, y: p.y, mode: 'pending', touch: e.type === 'touchstart', timeline: inTimeline, grip: !!e.target.closest('[data-grip]'), t0: Date.now() };
+    G = { card: card, id: card.getAttribute('data-id'), x0: p.x, y0: p.y, x: p.x, y: p.y, mode: 'pending', touch: e.type === 'touchstart', timeline: inTimeline, late: !!card.closest('#late'), grip: !!e.target.closest('[data-grip]'), t0: Date.now() };
     if (G.touch && inTimeline) G.timer = setTimeout(function () { if (G && G.mode === 'pending') beginDrag(); }, 300);
     if (!G.touch && G.grip && inTimeline) { /* mouse on the grip: start immediately on move */ }
   }
@@ -1333,6 +1330,7 @@
   function dropTarget() {
     var bands = $$('#timeline .band'), y = G.y, target = null;
     bands.forEach(function (b) { var r = b.getBoundingClientRect(); if (y >= r.top - 6 && y < r.bottom + 6) target = b; });
+    if (!target && G.late && y < bands[0].getBoundingClientRect().top) return null;
     if (!target) target = y < bands[0].getBoundingClientRect().top ? bands[0] : bands[bands.length - 1];
     var key = target.getAttribute('data-band');
     if (key === 'anytime') return { band: target, mins: null };
@@ -1355,18 +1353,18 @@
     var g = G;
     g.clone.style.top = (g.y - g.offY) + 'px';
     var d = dropTarget();
-    $$('#timeline .band.drop').forEach(function (b) { if (b !== d.band) b.classList.remove('drop'); });
-    d.band.classList.add('drop');
+    $$('#timeline .band.drop').forEach(function (b) { if (!d || b !== d.band) b.classList.remove('drop'); });
+    if (d) d.band.classList.add('drop');
     g.drop = d;
-    var label = d.mins == null ? 'No time' : O.fmtMins(d.mins);
+    var label = !d ? 'Drop on a time' : d.mins == null ? 'No time' : O.fmtMins(d.mins);
     if (label !== g.lastLabel) { g.lastLabel = label; O.haptic('tick'); }
     g.bubble.textContent = label;
     var cr = g.clone.getBoundingClientRect();
     var bx = O.ui.narrow ? Math.max(4, cr.left - 6) : Math.max(4, cr.left - g.bubble.offsetWidth - 10);
     g.bubble.style.left = bx + 'px';
     g.bubble.style.top = (cr.top + (O.ui.narrow ? -22 : cr.height / 2 - 11)) + 'px';
-    if (d.mins != null) {
-      var near = O.todayList().filter(function (t) { return !t.done && t.id !== g.id && O.hasTime(t) && Math.abs(O.minutesOf(t.due) - d.mins) < 60; }).length;
+    if (d && d.mins != null) {
+      var near = O.todayList().filter(function (t) { return !t.done && !O.isCarried(t) && t.id !== g.id && O.hasTime(t) && Math.abs(O.minutesOf(t.due) - d.mins) < 60; }).length;
       if (near) { g.busy.textContent = near + ' task' + (near === 1 ? '' : 's') + ' already around ' + O.fmtShortTime(O.atMinutes(Date.now(), d.mins)); g.busy.classList.remove('hidden'); g.busy.style.left = (cr.right - g.busy.offsetWidth - 4) + 'px'; g.busy.style.top = (cr.top - 24) + 'px'; }
       else g.busy.classList.add('hidden');
     } else g.busy.classList.add('hidden');
@@ -1505,6 +1503,7 @@
       case 'subsToggleNoop': break;
       case 'area': O.ui.area = el.getAttribute('data-area'); O.ui.sub = el.getAttribute('data-sub') || null; O.ui.view = 'area'; closeDrawer(); O.render(); break;
       case 'menu': openDrawer(); break;
+      case 'navMore': { var mo = el.getAttribute('data-open') === '1'; O.S().navMore = !mo; O.ui.moreShut = mo; O.save(); O.render(); } break;
       case 'accToggle': { var ak = el.getAttribute('data-k'); O.ui.setOpen = O.ui.setOpen || {}; O.ui.setOpen[ak] = !O.ui.setOpen[ak]; O.render(); var ac = document.querySelector('[data-acc="' + ak + '"]'); if (ac && O.ui.setOpen[ak] && ac.getBoundingClientRect().top > window.innerHeight * .6) ac.scrollIntoView({ behavior: 'smooth', block: 'start' }); } break;
       default: if (O.extraAct) O.extraAct(act, el, e); break;
       case 'subsToggle': { var an = el.getAttribute('data-area'), ss = O.S(); ss.areasOpen = ss.areasOpen || {}; var wasOpen = ss.areasOpen[an] === true || (ss.areasOpen[an] !== false && O.ui.area === an); ss.areasOpen[an] = !wasOpen; O.save(); O.render(); } break;

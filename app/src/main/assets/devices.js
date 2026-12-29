@@ -100,7 +100,7 @@
     var pre = ''; try { pre = (A().getClipboard() || '').trim(); } catch (e) { }
     if (!/^https?:\/\//i.test(pre)) pre = '';
     var sc = O.sheet('<div class="sheethead"><button class="btn ghost" data-close style="padding:0">Cancel</button><b>Send a link to ' + esc(otherName()) + '</b><span style="width:50px"></span></div>' +
-      '<input class="inp" id="sl-u" placeholder="https://…" value="' + esc(pre) + '" autocomplete="off"><div style="font-size:12px;color:var(--faint);margin:8px 2px">It opens in the browser on ' + esc(otherName()) + ' straight away.</div>' +
+      '<input class="inp" id="sl-u" placeholder="https://…" value="' + esc(pre) + '" autocomplete="off"><div style="font-size:13px;color:var(--faint);margin:8px 2px">It opens in the browser on ' + esc(otherName()) + ' straight away.</div>' +
       '<button class="btn accent" data-go style="width:100%;margin-top:8px">' + I.link + ' Send</button>');
     setTimeout(function () { var u = $('#sl-u', sc); if (u) u.focus(); }, 60);
     sc.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; if (b.hasAttribute('data-close')) return O.closeSheet(); if (b.hasAttribute('data-go')) { var v = $('#sl-u', sc).value; O.closeSheet(); O.sendLink(v); } });
