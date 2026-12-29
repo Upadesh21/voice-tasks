@@ -46,6 +46,8 @@ ai('file the report every Friday 4pm', [{ due: '2026-12-30T16:00', has_time: tru
 ai('submit papers by Friday 4pm', [{ due: '2026-12-30T16:00', has_time: true, when: 'by Friday 4pm' }], '2027-01-01 16:00', {});
 // the AI must still win here
 ai('call Sam next Wednesday', [{ due: '2027-01-06T09:00' }], '2027-01-06 09:00');
+ai('pay the bill next Wednesday at 11am', [{ due: '2026-12-30T11:00', has_time: true }], '2027-01-06 11:00');   // the real AI said tomorrow
+ai('pay the bill next Thursday at 11am', [{ due: '2027-01-07T11:00', has_time: true }], '2027-01-07 11:00');
 ai('call Sam next Friday', [{ due: '2027-01-08T09:00' }], '2027-01-08 09:00');
 ai('call Sam next Friday', [{ due: '2027-01-01T09:00' }], '2027-01-01 09:00');
 ai('call Sam the day after Friday', [{ due: '2027-01-02T09:00' }], '2027-01-02 09:00');

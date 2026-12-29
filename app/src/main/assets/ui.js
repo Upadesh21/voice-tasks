@@ -1510,7 +1510,7 @@
       case 'subsToggle': { var an = el.getAttribute('data-area'), ss = O.S(); ss.areasOpen = ss.areasOpen || {}; var wasOpen = ss.areasOpen[an] === true || (ss.areasOpen[an] !== false && O.ui.area === an); ss.areasOpen[an] = !wasOpen; O.save(); O.render(); } break;
       case 'search': closeDrawer(); openSearch(); break;
       case 'done': toggleDone(id, card); break;
-      case 'open': openTask(id); break;
+      case 'open': openTask(id || el.getAttribute('data-id')); break;   // side-panel rows carry their own id
       case 'time': openPicker(id, el); break;
       case 'fold': O.ui.openFolds[el.getAttribute('data-key')] = !O.ui.openFolds[el.getAttribute('data-key')]; O.render(); break;
       case 'dupMerge': mergeDup(); break;

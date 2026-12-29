@@ -904,7 +904,7 @@
     if (ai) {
       var days = daysIn(words, now, opts);
       if (days.length > 1 && days.some(function (x) { return sameDay(x.day, ai); })) return;
-      if (/^next\s/.test(w.dayText) && ai.getDay() === day.getDay() && ai > now && Math.abs(startOfDay(ai) - day) < 7.5 * 864e5) day = startOfDay(ai);   // "next Friday": this coming one or the one after, both fair
+      if (/^next\s/.test(w.dayText) && ai.getDay() === day.getDay() && ai > addDays(startOfDay(now), 2) && Math.abs(startOfDay(ai) - day) < 7.5 * 864e5) day = startOfDay(ai);   // "next Friday": this coming one or the one after, both fair, but never tomorrow
     }
     var due = new Date(day.getTime()), timed = true;
     if (w.clock === 'strong' || (w.part && !aiTimed)) due.setHours(w.due.getHours(), w.due.getMinutes(), 0, 0);
