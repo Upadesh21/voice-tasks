@@ -50,15 +50,33 @@
     var h = '<div class="headrow"><div class="grow"><h1 class="title">People</h1><p class="sub">What you\'re waiting on from each person, and what you owe them. Mention someone with @name, or say “Nischal will…”.</p></div></div>';
     h += '<div class="chips" style="margin-top:14px">' + [['waiting', 'Waiting on ' + ps.reduce(function (n, p) { return n + p.waiting.length; }, 0)], ['owe', 'I owe ' + ps.reduce(function (n, p) { return n + p.owe.length; }, 0)]].map(function (x) { return '<button class="chip' + (tab === x[0] ? ' on' : '') + '" data-act="peopleTab" data-k="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
     var list = ps.filter(function (p) { return (tab === 'waiting' ? p.waiting : p.owe).length; });
-    if (!list.length) return h + '<div class="empty rise"><b>' + (tab === 'waiting' ? 'Nobody to chase.' : 'You owe nobody anything.') + '</b><p>' + (tab === 'waiting' ? 'Say “Nischal will send the menu by Friday” and Orbit tracks it here.' : 'Tasks with @name that you need to do for someone show up here.') + '</p></div>';
+    var hist = peopleHistory();
+    if (!list.length) return h + '<div class="empty rise"><b>' + (tab === 'waiting' ? 'Nobody to chase.' : 'You owe nobody anything.') + '</b><p>' + (tab === 'waiting' ? 'Say “Nischal will send the menu by Friday” and Orbit tracks it here.' : 'Tasks with @name that you need to do for someone show up here.') + '</p></div>' + hist;
     h += '<div class="pgrid">' + list.map(function (p) {
       var items = tab === 'waiting' ? p.waiting : p.owe;
       return '<div class="pcard rise"><div class="phead"><span class="avatar">' + initial(p.name) + '</span><div class="grow"><b>' + esc(p.name) + '</b><small>' + items.length + ' ' + (tab === 'waiting' ? 'waiting' : 'to do for them') + '</small></div>' +
         (tab === 'waiting' ? '<button class="btn small line" data-act="nudge" data-name="' + esc(p.name) + '">' + I.arrow + ' Nudge</button>' : '') + '</div>' +
-        items.sort(O.byDue).map(function (t) { var l = lateLabel(t); return '<div class="prow" data-act="openTask" data-id="' + esc(t.id) + '"><span class="pchk" style="border-color:' + esc(O.color(t.company)) + '"></span><span class="grow">' + esc(t.title) + '</span><span class="pwhen' + (l.late ? ' late' : l.today ? ' today' : '') + '">' + esc(l.text) + '</span></div>'; }).join('') + '</div>';
-    }).join('') + '</div>';
+        items.sort(O.byDue).map(function (t) { var l = lateLabel(t); return '<div class="prow" data-act="openTask" data-id="' + esc(t.id) + '"><span class="ringo" style="border-color:' + esc(O.color(t.company)) + '"></span><span class="grow">' + esc(t.title) + '</span><span class="pwhen' + (l.late ? ' late' : l.today ? ' today' : '') + '">' + esc(l.text) + '</span></div>'; }).join('') + '</div>';
+    }).join('') + '</div>' + hist;
     return h;
   };
+  // What's already finished with each person, newest first.
+  O.peopleDone = function () {
+    var map = {};
+    O.all().forEach(function (t) {
+      if (!t.person || !t.done) return;
+      var k = t.person.trim(), p = map[k.toLowerCase()] || (map[k.toLowerCase()] = { name: k, done: [] }); p.done.push(t);
+    });
+    return Object.keys(map).map(function (k) { map[k].done.sort(function (a, b) { return b.doneAt - a.doneAt; }); return map[k]; }).sort(function (a, b) { return b.done[0].doneAt - a.done[0].doneAt; });
+  };
+  function peopleHistory() {
+    var l = O.peopleDone(); if (!l.length) return '';
+    return '<div class="label" style="margin:26px 2px 8px">History</div><div class="card phist rise">' + l.map(function (p, i) {
+      var key = 'person' + i, open = !!O.ui.openFolds[key], n = p.done.length;
+      return '<button class="phrow" data-act="fold" data-key="' + key + '" aria-expanded="' + open + '"><span class="avatar">' + initial(p.name) + '</span><span class="grow"><b>' + esc(p.name) + '</b><small>' + n + ' finished · last ' + esc(O.fmtDay(p.done[0].doneAt)) + '</small></span><i class="' + (open ? 'open' : '') + '">' + I.chev + '</i></button>' +
+        (open ? '<div class="phlist">' + p.done.slice(0, 10).map(function (t) { return '<div class="prow" data-act="openTask" data-id="' + esc(t.id) + '"><span class="ringo" style="border-color:' + esc(O.color(t.company)) + '"></span><span class="grow">' + esc(t.title) + '</span><span class="pwhen">' + (t.waiting ? 'from them · ' : '') + esc(O.fmtDay(t.doneAt)) + '</span></div>'; }).join('') + (n > 10 ? '<div class="wsmall">+' + (n - 10) + ' more</div>' : '') + '</div>' : '');
+    }).join('') + '</div>';
+  }
   function nudge(name) {
     var p = people().filter(function (x) { return x.name === name; })[0];
     if (!p) return;
@@ -70,7 +88,7 @@
       $('#ndg', sc).innerHTML = '<div class="sheethead"><button class="btn ghost" data-close style="padding:0">Cancel</button><b>Nudge ' + esc(name) + '</b><span style="width:50px"></span></div>' +
         (st.busy ? '<div class="banner violet shim" style="margin:0 0 10px">' + I.spark + '<span class="grow">Writing a friendly message…</span></div>' : '') +
         '<textarea class="inp" id="ndg-t" style="min-height:120px;line-height:1.5">' + esc(st.text) + '</textarea>' +
-        '<div style="font-size:12px;color:var(--muted);margin-top:8px">You send it yourself. Edit anything first.</div>' +
+        '<div style="font-size:13px;color:var(--muted);margin-top:8px">You send it yourself. Edit anything first.</div>' +
         '<div class="row2" style="margin-top:14px"><button class="btn line" data-copy style="flex:1">Copy</button><button class="btn accent" data-send style="flex:1.4">Send on WhatsApp</button></div>';
     }
     draw();
@@ -107,7 +125,7 @@
   };
   O.renderClientSettings = function () {
     var cl = O.S().clients || [];
-    return '<div class="sec"><h3>Clients</h3><p style="font-size:12px;color:var(--faint);margin:0 0 6px">Tag a task with #name. Orbit remembers clients so #taa finds “Taaza Bistro”.</p>' +
+    return '<div class="sec"><h3>Clients</h3><p style="font-size:13px;color:var(--faint);margin:0 0 6px">Tag a task with #name. Orbit remembers clients so #taa finds “Taaza Bistro”.</p>' +
       cl.map(function (c, i) { return '<div class="srow"><span class="cdot" style="background:' + esc(c.color) + '"></span><div class="sl"><b>' + esc(c.name) + '</b></div><button class="btn small ghost" data-act="renameClient" data-i="' + i + '">Rename</button><button class="btn small ghost" data-act="delClient" data-i="' + i + '" aria-label="Remove ' + esc(c.name) + '">' + I.trash + '</button></div>'; }).join('') +
       '<div class="srow link" data-act="addClient"><div class="sl"><b style="color:var(--link)">+ Add client</b></div></div></div>';
   };
@@ -157,12 +175,36 @@
       var k = todayKey(), cur = (x.log && x.log[k]) || 0, tgt = x.target || 1, done = cur >= tgt, s = streak(x);
       var grid = ''; for (var j = 20; j >= 0; j--) { var dk = O.dayKey(O.addDays(O.today0(), -j)); grid += '<i class="' + (hdone(x, dk) ? 'on' : (x.log && x.log[dk]) ? 'part' : '') + '"></i>'; }
       return '<div class="hrow rise' + (done ? ' done' : '') + '"><button class="hhex" data-act="habitTick" data-id="' + esc(x.id) + '" aria-label="' + (done ? 'Undo ' : 'Tick ') + esc(x.name) + '">' + esc(x.emoji || '✓') + '</button>' +
-        '<div class="grow" data-act="habitEdit" data-id="' + esc(x.id) + '"><b>' + esc(x.name) + '</b><small>' + (tgt > 1 ? cur + ' / ' + tgt + (x.unit ? ' ' + esc(x.unit) : '') + ' today' : done ? 'Done today' : 'Not yet today') + '</small><div class="hgrid">' + grid + '</div></div>' +
+        '<div class="grow" data-act="habitEdit" data-id="' + esc(x.id) + '"><b>' + esc(x.name) + '</b><small>' + (tgt > 1 ? cur + ' / ' + tgt + (x.unit ? ' ' + esc(x.unit) : '') + ' today' : done ? 'Done today' : 'Not yet today') + ' · best streak ' + O.habitBest(x) + ' · ' + O.habitRate([x], 30).pct + '% of the last ' + O.habitRate([x], 30).days + (O.habitRate([x], 30).days === 1 ? ' day' : ' days') + '</small><div class="habdots">' + grid + '</div></div>' +
         (tgt > 1 && !done ? '<button class="btn small line" data-act="habitPlus" data-id="' + esc(x.id) + '">+1</button>' : '') +
         '<div class="hstreak"><b>' + (s ? '🔥 ' + s : '–') + '</b><small>' + (s === 1 ? 'day' : 'days') + '</small></div></div>';
-    }).join('') + '</div>';
+    }).join('') + '</div>' + habitHistory(hs);
     return h;
   };
+  // A habit counts from the day it was made (or first ticked), so earlier days never look like misses.
+  function habitStart(h) { var k = Object.keys(h.log || {}).sort()[0], a = h.created ? O.sod(h.created) : O.today0(), b = k ? O.sod(new Date(k + 'T12:00:00').getTime()) : a; return Math.min(a, b); }
+  O.habitBest = function (h) {
+    var best = 0, n = 0;
+    for (var d = habitStart(h); d <= O.today0(); d = O.addDays(d, 1)) { if (hdone(h, O.dayKey(d))) { n++; if (n > best) best = n; } else n = 0; }
+    return best;
+  };
+  function habitDay(hs, d) { var k = O.dayKey(d), on = hs.filter(function (h) { return habitStart(h) <= d; }); return { of: on.length, done: on.filter(function (h) { return hdone(h, k); }).length }; }
+  // Share done over the last n days. Today joins in only once it's complete, because it isn't over yet.
+  O.habitRate = function (hs, n) {
+    var of = 0, done = 0, days = 0, perfect = 0, t = habitDay(hs, O.today0()), skip = t.done < t.of && habitDay(hs, O.addDays(O.today0(), -1)).of ? 1 : 0;
+    for (var i = skip; i < n + skip; i++) { var x = habitDay(hs, O.addDays(O.today0(), -i)); if (x.of) { days++; of += x.of; done += x.done; if (x.done === x.of) perfect++; } }
+    return { pct: of ? Math.round(done / of * 100) : 0, days: days, perfect: perfect };
+  };
+  function habitHistory(hs) {
+    var WEEKS = 12, from = O.addDays(O.weekStart(), -7 * (WEEKS - 1)), r = O.habitRate(hs, 30), cells = '', best = hs.map(function (h) { return { n: O.habitBest(h), name: h.name }; }).sort(function (a, b) { return b.n - a.n; })[0];
+    for (var i = 0; i < WEEKS * 7; i++) {
+      var d = O.addDays(from, i), x = habitDay(hs, d), k = x.of ? x.done / x.of : 0;
+      cells += d > O.today0() ? '<i class="off"></i>' : '<i class="' + (!x.of ? 'off' : !x.done ? '' : k < .5 ? 'l1' : k < 1 ? 'l2' : 'l3') + '" title="' + esc(O.fmtDay(d)) + ' · ' + x.done + ' of ' + x.of + '"></i>';
+    }
+    function st(b, t) { return '<div><b>' + b + '</b><small>' + t + '</small></div>'; }
+    return '<div class="card habhist rise"><div class="label">History</div><div class="habstats">' + st(r.pct + '%', 'done in the last ' + r.days + (r.days === 1 ? ' day' : ' days')) + st(r.perfect, 'full days') + st(best.n + (best.n === 1 ? ' day' : ' days'), 'best streak' + (best.n ? ' · ' + esc(best.name) : '')) + '</div>' +
+      '<div class="habmap" role="img" aria-label="Last 12 weeks: ' + r.pct + '% done in the last ' + r.days + ' days">' + cells + '</div><div class="habkey"><span>Last 12 weeks</span><span class="grow"></span><span>None</span><i></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><span>All</span></div></div>';
+  }
   function habitSheet(id) {
     var x = id ? (O.data.habits || []).filter(function (h) { return h.id === id; })[0] : null;
     var st = x ? { name: x.name, emoji: x.emoji || '✓', target: x.target || 1, unit: x.unit || '' } : { name: '', emoji: '✓', target: 1, unit: '' };
@@ -403,7 +445,7 @@
         h += '<div class="stack" style="gap:6px;margin-top:10px">' + rows.map(function (r) {
           return '<div class="slotrow' + (r.placed ? ' placed' : '') + '" style="--c:' + esc(O.color(r.t.company)) + '"><span class="slt">' + esc(O.fmtTime(O.atMinutes(t0, r.min))) + '</span><div class="grow"><b>' + esc(r.t.title) + '</b><small>' + (r.placed ? '✦ placed by Orbit · ' + r.len + ' min' : 'fixed · ' + r.len + ' min') + '</small></div></div>';
         }).join('') + '</div>';
-        if (st.plan.tomorrow.length) h += '<div style="font-size:12.5px;color:var(--muted);margin-top:12px">Moved to tomorrow: ' + st.plan.tomorrow.map(function (id) { var t = O.get(id); return t ? '<b>' + esc(t.title) + '</b>' : ''; }).filter(Boolean).join(', ') + '</div>';
+        if (st.plan.tomorrow.length) h += '<div style="font-size:13px;color:var(--muted);margin-top:12px">Moved to tomorrow: ' + st.plan.tomorrow.map(function (id) { var t = O.get(id); return t ? '<b>' + esc(t.title) + '</b>' : ''; }).filter(Boolean).join(', ') + '</div>';
       }
       $('#pmd', sc).innerHTML = h;
     }
@@ -469,8 +511,8 @@
     h += '<div class="jpaper rise" style="padding:14px 18px"><div class="jdate">3 questions</div><div style="font-family:var(--hand);font-size:17px;line-height:1.5;color:var(--nink)">What made this week good? · What will you drop? · One thing for next week?</div><textarea id="wkq" class="jtext" style="min-height:80px" placeholder="Your answers…">' + esc((O.data.weekly || {})[key] && O.data.weekly[key].answers || '') + '</textarea><div class="jfoot"><span class="grow"></span><button class="btn small accent" data-act="weeklySaveQ">Save</button></div></div>';
     h += '</div><div class="stack" style="gap:14px">';
     h += '<div class="sec rise chartcard"><div class="label chartlabel"><span>This week</span><span style="color:var(--ink)">' + doneW.length + ' done</span></div><div class="weekbars">' + perDay.map(function (n, k) { return '<div class="wb' + (days[k] === O.today0() ? ' on' : '') + '"><span class="wbv">' + (n || '') + '</span><span class="wbbar"><i style="height:' + Math.max(n ? 6 : 2, Math.round(n / maxD * 100)) + '%"></i></span><span class="wbd">' + O.WD[new Date(days[k]).getDay()].slice(0, 3) + '</span></div>'; }).join('') + '</div></div>';
-    if (slipped.length) h += '<div class="sec rise" style="padding-bottom:8px"><div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 6px"><span class="label">Slipped</span><button class="btn small line" data-act="reschedule">Reschedule</button></div>' + slipped.map(function (t) { return '<div class="lrow" data-act="openTask" data-id="' + esc(t.id) + '"><span class="ringo" style="border-color:' + esc(O.color(t.company)) + '"></span><div style="flex:1;min-width:0"><div>' + esc(t.title) + '</div><div style="font-size:11.5px;color:var(--coralink)">' + O.carriedDays(t) + ' days late</div></div></div>'; }).join('') + (slippedAll.length > 5 ? '<div class="lrow" style="color:var(--faint)">+' + (slippedAll.length - 5) + ' more</div>' : '') + '</div>';
-    h += '<div class="sec rise" style="padding-bottom:8px"><div class="label" style="margin:4px 0 6px">Next week</div>' + (next.map(function (t) { return '<div class="lrow"><span class="ringo" style="border-color:' + esc(O.color(t.company)) + '"></span><div style="flex:1;min-width:0"><div>' + esc(t.title) + '</div><div style="font-size:11.5px;color:var(--faint)">' + esc(O.fmtWhen(t)) + '</div></div></div>'; }).join('') || '<div class="lrow" style="color:var(--faint)">Nothing planned yet</div>') + '</div>';
+    if (slipped.length) h += '<div class="sec rise" style="padding-bottom:8px"><div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 6px"><span class="label">Slipped</span><button class="btn small line" data-act="reschedule">Reschedule</button></div>' + slipped.map(function (t) { return '<div class="lrow" data-act="openTask" data-id="' + esc(t.id) + '"><span class="ringo" style="border-color:' + esc(O.color(t.company)) + '"></span><div style="flex:1;min-width:0"><div>' + esc(t.title) + '</div><div style="font-size:13px;color:var(--coralink)">' + O.carriedDays(t) + ' days late</div></div></div>'; }).join('') + (slippedAll.length > 5 ? '<div class="lrow" style="color:var(--faint)">+' + (slippedAll.length - 5) + ' more</div>' : '') + '</div>';
+    h += '<div class="sec rise" style="padding-bottom:8px"><div class="label" style="margin:4px 0 6px">Next week</div>' + (next.map(function (t) { return '<div class="lrow"><span class="ringo" style="border-color:' + esc(O.color(t.company)) + '"></span><div style="flex:1;min-width:0"><div>' + esc(t.title) + '</div><div style="font-size:13px;color:var(--faint)">' + esc(O.fmtWhen(t)) + '</div></div></div>'; }).join('') || '<div class="lrow" style="color:var(--faint)">Nothing planned yet</div>') + '</div>';
     h += '</div></div>';
     return h;
   };

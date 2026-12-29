@@ -249,7 +249,7 @@
     var sc = O.sheet('<div class="sheethead"><button class="btn ghost" data-close style="padding:0">Cancel</button><b>Pairing code</b><span style="width:50px"></span></div>' +
       '<div class="paircode">' + pin.slice(0, 3) + ' ' + pin.slice(3) + '</div>' +
       '<p style="text-align:center;font-size:13.5px;color:var(--muted);margin:6px 0 0">On the other device: Settings → Devices → Pair → <b>Enter a code</b>.</p>' +
-      '<p style="text-align:center;font-size:12.5px;color:var(--faint);margin:10px 0 0">This device: <b>' + esc(me.name || '') + '</b>' + ((me.ips || []).length ? ' · ' + esc(me.ips.join(', ')) : '') + '</p>' +
+      '<p style="text-align:center;font-size:13px;color:var(--faint);margin:10px 0 0">This device: <b>' + esc(me.name || '') + '</b>' + ((me.ips || []).length ? ' · ' + esc(me.ips.join(', ')) : '') + '</p>' +
       '<div class="banner violet shim" style="margin-top:14px">' + I.spark + '<span class="grow">Waiting for the other device… the code works for 5 minutes.</span></div>', { onClose: function () { try { A().syncPairEnd(); } catch (e) { } hostSheet = null; } });
     hostSheet = sc;
     sc.addEventListener('click', function (e) { if (e.target.closest('[data-close]')) O.closeSheet(); });

@@ -31,6 +31,7 @@
     wifi: svg('<path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0M12 19h0M3 3l18 18"/>', 16, ' stroke-width="2"'),
     plus: svg('<path d="M12 5v14M5 12h14"/>', 16, ' stroke-width="2"'),
     dots: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
+    dotsh: svg('<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>'),
     trash: svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', 16),
     chev: svg('<path d="m6 9 6 6 6-6"/>', 14, ' stroke-width="2"'),
     grip: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
@@ -94,11 +95,19 @@
     var h = '<div class="brand">' + O.logo(30, 'var(--ink)') + '<b>Orbit</b></div>';
     var people = O.peopleCounts ? O.peopleCounts() : 0;
     h += nav('home', I.home, 'Home') + nav('today', I.today, 'Today', c.today) + nav('inbox', I.inbox, 'Inbox', c.inbox) + nav('upcoming', I.upcoming, 'Upcoming', c.upcoming);
-    h += nav('people', I.people, 'People', people || null) + nav('habits', I.flame, 'Habits', O.habitsLeft ? O.habitsLeft() || null : null);
-    h += nav('notes', I.notes, 'Notes', O.notes ? O.notes().length || null : null) + nav('checklists', I.listck, 'Checklists') + (O.rdNav ? O.rdNav(nav) : '');
-    h += nav('devices', I.tablet || I.sync, 'Devices') + (O.S().syncPeers && O.S().syncPeers.length ? nav('scratch', I.scratch || I.notes, 'Scratchpad') + (window.Android && Android.platform && Android.platform() === 'windows' ? '' : nav('keyboard', I.kb || I.notes, 'Laptop keyboard')) : '');
-    if (O.data.review && O.data.review.some(function (r) { return !r.done && r.kind === 'wa'; })) h += nav('waReview', I.wa || I.inbox, 'From WhatsApp', O.data.review.filter(function (r) { return !r.done && r.kind === 'wa'; }).length);
-    h += nav('summary', I.summary, 'Summary', null, s.summaryOn ? '<span class="pill">' + esc(O.fmtShortTime(O.atMinutes(Date.now(), hm(s.summaryTime)))) + '</span>' : '') + nav('weekly', I.sync, 'Weekly review');
+    h += nav('notes', I.notes, 'Notes', O.notes ? O.notes().length || null : null) + nav('people', I.people, 'People', people || null) + nav('ask', I.spark.replace(/14/g, '18'), 'Ask Orbit');
+    // Everything else sits under More. It opens by itself while you're on one of its pages.
+    var peers = s.syncPeers && s.syncPeers.length, win = window.Android && Android.platform && Android.platform() === 'windows';
+    var wa = (O.data.review || []).filter(function (r) { return !r.done && r.kind === 'wa'; }).length;
+    var inside = !u.area && (['habits', 'checklists', 'devices', 'scratch', 'keyboard', 'waReview', 'summary', 'weekly', 'dictionary'].indexOf(u.view) >= 0 || (O.isReadView && O.isReadView()));
+    var more = s.navMore === true || (inside && !u.moreShut);
+    h += '<button class="nav navmore' + (inside && !more ? ' on' : '') + '" data-act="navMore" data-open="' + (more ? 1 : 0) + '" aria-expanded="' + more + '">' + I.dotsh + '<span class="lab">More</span>' + (wa && !more ? '<span class="n">' + wa + '</span>' : '') + '<i class="' + (more ? 'open' : '') + '">' + I.chev + '</i></button>';
+    if (more) {
+      h += '<div class="navsubs navmorebox">' + nav('habits', I.flame, 'Habits', O.habitsLeft ? O.habitsLeft() || null : null) + nav('checklists', I.listck, 'Checklists') + (O.rdNav ? O.rdNav(nav) : '') +
+        nav('summary', I.summary, 'Summary', null, s.summaryOn ? '<span class="pill">' + esc(O.fmtShortTime(O.atMinutes(Date.now(), hm(s.summaryTime)))) + '</span>' : '') + nav('weekly', I.sync, 'Weekly review') +
+        (wa ? nav('waReview', I.wa || I.inbox, 'From WhatsApp', wa) : '') + nav('devices', I.tablet || I.sync, 'Devices') +
+        (peers ? nav('scratch', I.scratch || I.notes, 'Scratchpad') + (win ? '' : nav('keyboard', I.kb || I.notes, 'Laptop keyboard')) : '') + nav('dictionary', I.dict, 'Dictionary') + '</div>';
+    }
     var cl = O.clientCounts ? O.clientCounts() : [];
     if (cl.length) {
       h += '<div class="sidelabel">Clients</div>';
@@ -119,8 +128,7 @@
         }).join('') + '</div>';
       }
     });
-    h += '<div style="flex:1;min-height:20px"></div>';
-    h += nav('dictionary', I.dict, 'Dictionary') + nav('settings', I.settings, 'Settings');
+    h += '<div style="flex:1;min-height:20px"></div><div class="sidefoot">' + nav('settings', I.settings, 'Settings') + '</div>';
     return h;
   };
   function hm(s) { var p = String(s || '20:00').split(':'); return (+p[0] || 0) * 60 + (+p[1] || 0); }
@@ -134,7 +142,7 @@
     var whenTxt = opts.timeOnly ? (O.hasTime(t) ? O.fmtTime(t.due) : '') : O.fmtWhen(t);
     if (carried && !opts.timeOnly) whenTxt = O.fmtDay(t.due) + (O.hasTime(t) ? ' ' + O.fmtTime(t.due) : '');
     if (whenTxt || !t.done) meta.push('<button class="time' + (carried ? ' over' : '') + '" data-act="time">' + esc(whenTxt || (opts.timeOnly ? 'Set time' : 'Set date')) + '</button>');
-    if (t.company) meta.push('<span>' + esc(O.areaLabel(t)) + '</span>');
+    if (t.company) meta.push('<span class="marea"><i style="background:' + esc(color) + '"></i>' + esc(O.areaLabel(t)) + '</span>');
     if (t.person) meta.push(t.waiting && !t.done ? '<span class="badge wait">Waiting on ' + esc(t.person) + '</span>' : '<span>@' + esc(t.person) + '</span>');
     (t.tags || []).forEach(function (g) { meta.push('<span class="ctag">#' + esc(g) + '</span>'); });
     if (t.mailId) meta.push('<span class="badge src">' + I.maillabel.replace(/18/g, '12') + ' email</span>');
@@ -178,22 +186,24 @@
       h += '<div class="empty rise"><b>' + (c.upcoming ? 'Nothing left for today' : 'A clear day') + '</b>Tap the mic and say what you need to do, or type it below.<br>Orbit sorts it into the right place.</div>';
       return h;
     }
-    var timed = {}, anytime = [], doneBy = {};
-    BANDS.forEach(function (b) { timed[b.key] = []; doneBy[b.key] = []; });
-    var anyDone = [];
+    // Late tasks from earlier days fold into one row, finished ones into another; the timeline shows only today.
+    var timed = {}, anytime = [], late = [], finished = [];
+    BANDS.forEach(function (b) { timed[b.key] = []; });
     list.forEach(function (t) {
-      if (!O.hasTime(t)) { (t.done ? anyDone : anytime).push(t); return; }
-      var m = O.isCarried(t) ? O.minutesOf(t.due) : O.minutesOf(t.due);
+      if (t.done) { finished.push(t); return; }
+      if (O.isCarried(t)) { late.push(t); return; }
+      if (!O.hasTime(t)) { anytime.push(t); return; }
+      var m = O.minutesOf(t.due);
       var b = BANDS.filter(function (x) { return m >= x.from && m < x.to; })[0] || BANDS[0];
-      (t.done ? doneBy[b.key] : timed[b.key]).push(t);
+      timed[b.key].push(t);
     });
     function byTime(a, b) { return O.minutesOf(a.due) - O.minutesOf(b.due) || (a.due - b.due); }
+    if (late.length) h += lateFold(late.sort(O.byDue));
     h += '<div class="timeline rise" id="timeline">';
     BANDS.forEach(function (b) {
-      var items = timed[b.key].sort(byTime), dn = doneBy[b.key];
+      var items = timed[b.key].sort(byTime);
       var state = nowM >= b.to ? ' past' : nowM >= b.from ? ' current' : '';
       var body = '';
-      if (dn.length) body += doneFold(dn);
       var nowPlaced = false;
       var rows = items.map(function (t) { return { m: O.minutesOf(t.due), html: O.card(t, { timeOnly: true, drag: true }) }; });
       if (O.calTodayRows) O.calTodayRows(b.from, b.to).forEach(function (r) { rows.push(r); });
@@ -204,23 +214,32 @@
       });
       items = rows;
       if (state === ' current' && !nowPlaced) body += nowLine(nowM);
-      if (!items.length && !dn.length && state !== ' current') body += '<div class="free">Free · drag a task here</div>';
+      if (!items.length && state !== ' current') body += '<div class="free">Free · drag a task here</div>';
       h += '<div class="band' + state + '" data-band="' + b.key + '" data-from="' + b.from + '" data-to="' + b.to + '" data-start="' + b.start + '"><div class="band-head"><b>' + b.name + '</b><small>' + (narrow ? '· ' : '') + b.range + '</small><span class="bdot"></span></div><div class="band-body">' + body + '</div></div>';
     });
-    if (anytime.length || anyDone.length) {
-      var ab = (anyDone.length ? doneFold(anyDone) : '') + anytime.sort(function (a, b) { return (a.created || 0) - (b.created || 0); }).map(function (t) { return O.card(t, { timeOnly: true, drag: true }); }).join('');
+    if (anytime.length) {
+      var ab = anytime.sort(function (a, b) { return (a.created || 0) - (b.created || 0); }).map(function (t) { return O.card(t, { timeOnly: true, drag: true }); }).join('');
       h += '<div class="band" data-band="anytime"><div class="band-head"><b>Anytime</b><small>' + (narrow ? '· ' : '') + 'no set time</small><span class="bdot"></span></div><div class="band-body">' + ab + '</div></div>';
     } else {
       h += '<div class="band" data-band="anytime"><div class="band-head"><b>Anytime</b><small>' + (narrow ? '· ' : '') + 'no set time</small><span class="bdot"></span></div><div class="band-body"><div class="free">Drop here to remove the time</div></div></div>';
     }
     h += '</div>';
+    if (finished.length) h += doneFold(finished.sort(function (a, b) { return b.doneAt - a.doneAt; }));
     return h;
   };
   function nowLine(m) { return '<div class="nowline"><i></i><b>Now ' + esc(O.fmtMins(m).replace(' AM', '').replace(' PM', '')) + '</b><span></span></div>'; }
+  function foldRow(key, cls, inner, action) {
+    var open = !!O.ui.openFolds[key];
+    return '<button class="foldrow ' + cls + '" data-act="fold" data-key="' + key + '" aria-expanded="' + open + '">' + inner + '<span class="foldact">' + (open ? 'Hide' : action) + '<i' + (open ? ' class="open"' : '') + '>' + I.chev + '</i></span></button>';
+  }
+  function lateFold(list) {
+    var days = O.carriedDays(list[0]);
+    return '<div class="fold rise" id="late">' + foldRow('late', 'late', '<span class="foldn">' + list.length + '</span><b>carried over</b><span class="foldsub">oldest ' + days + (days === 1 ? ' day' : ' days') + ' late</span>', 'Review') +
+      (O.ui.openFolds.late ? '<div class="stack">' + list.map(function (t) { return O.card(t, { drag: true }); }).join('') + '</div>' : '') + '</div>';
+  }
   function doneFold(list) {
-    var open = O.ui.openFolds[list[0].id];
-    if (open) return list.map(function (t) { return O.card(t, { timeOnly: true }); }).join('') + '<button class="donefold" data-act="fold" data-key="' + esc(list[0].id) + '">Hide finished</button>';
-    return '<button class="donefold" data-act="fold" data-key="' + esc(list[0].id) + '"><span class="tick">' + I.check.replace('11', '10') + '</span><b>' + list.length + ' done</b><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">· ' + esc(list.map(function (t) { return t.title; }).join(', ')) + '</span><span style="color:var(--faint)">›</span></button>';
+    return '<div class="fold rise" id="donetoday">' + foldRow('doneToday', 'done', '<span class="tick">' + I.check + '</span><b>Done today</b><span class="foldsub">' + list.length + '</span>', 'Show') +
+      (O.ui.openFolds.doneToday ? '<div class="stack">' + list.map(function (t) { return O.card(t); }).join('') + '</div>' : '') + '</div>';
   }
   function todayLine(c) {
     if (!c.total) return 'Nothing planned yet. Tap the mic and say what\'s on your mind.';
@@ -317,7 +336,7 @@
   O.renderSummary = function () {
     var s = O.S(), key = O.dayKey(), facts = O.dayFacts(Date.now()), saved = O.data.summaries[key];
     var done = facts.done.length, open = facts.still_open.length, total = done + open;
-    var h = '<div style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--link);background:var(--violetbg);border-radius:999px;padding:5px 12px;font-weight:600">' + I.spark + (saved ? 'Written by ' + esc(saved.via || 'AI') + ' · ' + esc(O.fmtTime(saved.at)) : 'Today so far') + '</div>';
+    var h = '<div style="display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--link);background:var(--violetbg);border-radius:999px;padding:5px 12px;font-weight:600">' + I.spark + (saved ? 'Written by ' + esc(saved.via || 'AI') + ' · ' + esc(O.fmtTime(saved.at)) : 'Today so far') + '</div>';
     h += '<h1 class="title" style="margin-top:12px">Your day, wrapped.</h1><p class="sub">' + (total ? done + ' done, ' + open + ' still open.' : 'Nothing was planned for today.') + '</p>';
     var text = saved && saved.text ? mdBold(saved.text) : '';
     var write = O.ui.summaryBusy ? '<div class="sumtext shim" style="color:var(--muted)">Writing your summary…</div>' :
@@ -325,10 +344,10 @@
       '<div class="sumtext rise" style="color:var(--muted)">' + (O.hasAI() ? 'Your summary is written automatically when you open this page in the evening.' : 'Add a Gemini or Groq key in Settings to get a written summary.') + (O.hasAI() ? ' <button class="btn small line" data-act="writeSummary" style="margin-left:6px">Write it now</button>' : '') + '</div>';
     var doneList = O.all().filter(function (t) { return t.done && t.doneAt >= O.today0(); });
     var openList = O.open().filter(function (t) { return t.due && t.due < O.today1(); }).sort(O.byDue);
-    var dl = doneList.map(function (t) { return '<div class="lrow"><span class="tick" style="background:' + esc(O.color(t.company)) + '">' + I.check + '</span><div style="min-width:0"><div>' + esc(t.title) + '</div><div style="font-size:11.5px;color:var(--faint)">' + esc(O.areaLabel(t)) + '</div></div></div>'; }).join('') || '<div class="lrow" style="color:var(--faint)">Nothing finished yet</div>';
+    var dl = doneList.map(function (t) { return '<div class="lrow"><span class="tick">' + I.check + '</span><div style="min-width:0"><div>' + esc(t.title) + '</div><div style="font-size:13px;color:var(--faint)">' + esc(O.areaLabel(t)) + '</div></div></div>'; }).join('') || '<div class="lrow" style="color:var(--faint)">Nothing finished yet</div>';
     var ol = openList.map(function (t) {
       var cd = O.carriedDays(t);
-      return '<div class="lrow" data-id="' + esc(t.id) + '"><span class="ringo" style="border-color:' + esc(O.color(t.company)) + '"></span><div style="flex:1;min-width:0"><div>' + esc(t.title) + '</div><div style="font-size:11.5px;color:' + (cd ? 'var(--orange)' : 'var(--faint)') + '">' + (cd > 1 ? 'Carried over ' + cd + ' days' : cd === 1 ? 'Carried over' : O.hasTime(t) ? O.fmtTime(t.due) : 'No time set') + '</div></div><button class="btn small ghost" style="color:var(--link);font-weight:600" data-act="toTomorrow">Tomorrow ›</button></div>';
+      return '<div class="lrow" data-id="' + esc(t.id) + '"><span class="ringo" style="border-color:' + esc(O.color(t.company)) + '"></span><div style="flex:1;min-width:0"><div>' + esc(t.title) + '</div><div style="font-size:13px;color:' + (cd ? 'var(--orange)' : 'var(--faint)') + '">' + (cd > 1 ? 'Carried over ' + cd + ' days' : cd === 1 ? 'Carried over' : O.hasTime(t) ? O.fmtTime(t.due) : 'No time set') + '</div></div><button class="btn small ghost" style="color:var(--link);font-weight:600" data-act="toTomorrow">Tomorrow ›</button></div>';
     }).join('') || '<div class="lrow" style="color:var(--faint)">Nothing left. Well done.</div>';
     var byArea = {};
     doneList.forEach(function (t) { var k = t.company || 'Other'; byArea[k] = (byArea[k] || 0) + 1; });
@@ -340,12 +359,12 @@
     }).join('');
     var left = write + '<div style="display:flex;flex-direction:column;gap:14px;margin-top:14px"><div class="sec rise" style="padding-bottom:8px"><div class="label" style="margin:4px 0 6px">Done · ' + done + '</div>' + dl + '</div>' +
       '<div class="sec rise" style="padding-bottom:8px"><div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 6px"><span class="label">Still open · ' + open + '</span>' + (open ? '<button class="btn small dark" data-act="allTomorrow">Move all to tomorrow</button>' : '') + '</div>' + ol + '</div></div>';
-    var right = '<div class="sec rise" style="display:flex;align-items:center;gap:16px;padding:14px 18px">' + O.ring(done, total, 64) + '<div><div style="font-size:24px;font-weight:600">' + done + ' of ' + total + '</div><div style="font-size:12.5px;color:var(--muted)">done today</div></div></div>' +
+    var right = '<div class="sec rise" style="display:flex;align-items:center;gap:16px;padding:14px 18px">' + O.ring(done, total, 64) + '<div><div style="font-size:24px;font-weight:600">' + done + ' of ' + total + '</div><div style="font-size:13px;color:var(--muted)">done today</div></div></div>' +
       '<div class="sec rise" style="margin-top:14px;padding:14px 18px;display:flex;flex-direction:column;gap:10px"><div class="label">Where your day went</div>' + bars + '</div>' +
       (past ? '<div class="sec rise" style="margin-top:14px;padding:12px 18px 6px"><div class="label" style="margin-bottom:4px">Earlier days</div>' + past + '</div>' : '');
     if (O.ui.narrow) h += '<div style="margin-top:16px">' + left + '<div style="margin-top:14px">' + right + '</div></div>';
     else h += '<div style="display:grid;grid-template-columns:1.55fr 1fr;gap:18px;margin-top:20px;align-items:start"><div>' + left + '</div><div>' + right + '</div></div>';
-    h += '<p style="font-size:12px;color:var(--faint);margin-top:16px">' + (s.summaryOn ? 'Arrives every evening at ' + esc(O.fmtTime(O.atMinutes(Date.now(), hm(s.summaryTime)))) + ' as a notification. Change the time in Settings.' : 'The evening notification is off. Turn it on in Settings.') + '</p>';
+    h += '<p style="font-size:13px;color:var(--faint);margin-top:16px">' + (s.summaryOn ? 'Arrives every evening at ' + esc(O.fmtTime(O.atMinutes(Date.now(), hm(s.summaryTime)))) + ' as a notification. Change the time in Settings.' : 'The evening notification is off. Turn it on in Settings.') + '</p>';
     return h;
   };
   function mdBold(t) { return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>'); }
@@ -367,7 +386,7 @@
       var i = s.fixes.indexOf(x);
       h += '<div class="drow"><b>' + esc(x.to) + '</b><span class="heard">' + esc(x.from.join(', ')) + '</span><span><span class="status ' + (x.src === 'learned' ? 'ok' : 'no') + '" style="' + (x.src === 'learned' ? 'background:var(--violetbg);color:var(--link)' : '') + '">' + (x.src === 'learned' ? 'Learned' : 'Added') + '</span></span><button class="iconbtn" style="width:28px;height:28px;border:0;background:none" data-act="editWord" data-i="' + i + '" aria-label="Edit">' + I.dots.replace('14', '12') + '</button></div>';
     });
-    h += '</div><p style="font-size:12.5px;color:var(--muted);margin-top:14px;line-height:1.55">These words are sent to Groq as hints while you speak, and Gemini uses them when it tidies a task. Names from your context file are added automatically.</p>';
+    h += '</div><p style="font-size:13px;color:var(--muted);margin-top:14px;line-height:1.55">These words are sent to Groq as hints while you speak, and Gemini uses them when it tidies a task. Names from your context file are added automatically.</p>';
     return h;
   };
 
@@ -388,7 +407,7 @@
       row('Gemini key', 'Sorts, dates and tidies tasks', status(!!s.apiKey, s.apiKey ? 'Added' : 'Not added'), 'keyGemini') +
       row('Speaking language', 'Nepali words come out as clean English', '<select class="sel" data-set="lang">' + opt('auto', 'English + Nepali', s.lang) + opt('en', 'English only', s.lang) + opt('ne', 'Mostly Nepali', s.lang) + '</select>') +
       row('Your name', 'Used in the greeting', '<input class="inp" data-set="name" value="' + esc(s.name) + '" placeholder="Name" style="width:140px;height:34px;font-size:13px">') + '</div>';
-    var areas = '<div class="sec rise"><h3>Areas &amp; subcategories</h3><p style="font-size:12px;color:var(--faint);margin:-4px 0 6px">Drag ⋮⋮ to change the order. The sidebar follows it.</p><div class="arealist">' + s.areas.map(function (a, i) {
+    var areas = '<div class="sec rise"><h3>Areas &amp; subcategories</h3><p style="font-size:13px;color:var(--faint);margin:-4px 0 6px">Drag ⋮⋮ to change the order. The sidebar follows it.</p><div class="arealist">' + s.areas.map(function (a, i) {
       return '<div class="srow link" data-act="editArea" data-i="' + i + '" data-arearow><span class="handle" data-areahandle aria-label="Drag to reorder ' + esc(a.name) + '">' + I.grip + '</span><span style="width:10px;height:10px;border-radius:50%;background:' + esc(a.color) + ';flex:none"></span><div class="sl"><b>' + esc(a.name) + (a.personal ? ' <span style="font-weight:400;color:var(--faint)">· personal</span>' : '') + '</b><small style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(a.subs.join(', ') || 'No subcategories') + '</small></div><span style="color:var(--faint)">›</span></div>';
     }).join('') + '</div><div class="srow link" data-act="addArea"><div class="sl"><b style="color:var(--link)">+ New area</b></div></div></div>';
     var ctx = '<div class="sec rise"><h3>Context file</h3>' + row(s.context ? esc(s.contextName || 'My context') : 'Add your work context', s.context ? Math.ceil(s.context.length / 2500) + ' page' + (s.context.length > 2500 ? 's' : '') + ' · ' + s.contextTerms.length + ' names picked out for voice' : 'Paste or import a .md/.txt file about your products, clients and team. The AI reads it every time.', '<span class="val">' + (s.context ? 'Edit' : 'Add') + '</span>', 'editContext') + '</div>';
@@ -452,18 +471,18 @@
         '<p class="sub" style="font-size:14.5px">Three quick steps. Your keys stay on your own devices and are left out of backups.</p>' +
         '<div class="label" style="margin-top:24px">Step 1 · AI keys (both free)</div>' +
         keyField('groq', 'Groq key · voice to text', s.groqKey, 'gsk_…') + keyField('gemini', 'Gemini key · sorting and tidying', s.apiKey, 'AIza…') +
-        '<div style="display:flex;gap:14px;margin-top:10px;font-size:12.5px;font-weight:600"><button style="color:var(--link)" data-act="openUrl" data-url="https://console.groq.com/keys">Get a free Groq key ›</button><button style="color:var(--link)" data-act="openUrl" data-url="https://aistudio.google.com/apikey">Get a free Gemini key ›</button></div>' +
-        '<p style="font-size:12.5px;color:var(--muted);line-height:1.5;margin-top:14px">With both keys Orbit is fastest and most reliable: if one is busy, the other takes over. With none, Orbit still works by typing.</p>' +
+        '<div style="display:flex;gap:14px;margin-top:10px;font-size:13px;font-weight:600"><button style="color:var(--link)" data-act="openUrl" data-url="https://console.groq.com/keys">Get a free Groq key ›</button><button style="color:var(--link)" data-act="openUrl" data-url="https://aistudio.google.com/apikey">Get a free Gemini key ›</button></div>' +
+        '<p style="font-size:13px;color:var(--muted);line-height:1.5;margin-top:14px">With both keys Orbit is fastest and most reliable: if one is busy, the other takes over. With none, Orbit still works by typing.</p>' +
         '<div class="banner violet" style="margin-top:12px">' + I.spark + '<span class="grow">Already use Orbit on another device? Tap <b>Skip</b>, then Settings → Devices → Pair. Your tasks, notes and keys come across over Wi-Fi.</span></div>';
     } else if (st === 1) {
       h += '<h1 class="title" style="margin-top:30px">Your areas</h1><p class="sub">Tasks are sorted into these. You can change them any time in Settings.</p><div style="display:flex;flex-direction:column;gap:8px;margin-top:18px">' +
-        s.areas.map(function (a) { return '<div class="card" style="padding:12px 14px"><div style="display:flex;align-items:center;gap:8px;font-weight:600"><span style="width:10px;height:10px;border-radius:50%;background:' + esc(a.color) + '"></span>' + esc(a.name) + '</div><div style="font-size:12.5px;color:var(--muted);margin-top:4px">' + esc(a.subs.join(' · ')) + '</div></div>'; }).join('') + '</div>' +
+        s.areas.map(function (a) { return '<div class="card" style="padding:12px 14px"><div style="display:flex;align-items:center;gap:8px;font-weight:600"><span style="width:10px;height:10px;border-radius:50%;background:' + esc(a.color) + '"></span>' + esc(a.name) + '</div><div style="font-size:13px;color:var(--muted);margin-top:4px">' + esc(a.subs.join(' · ')) + '</div></div>'; }).join('') + '</div>' +
         '<div class="field"><label for="setname">What should Orbit call you?</label><input class="inp" id="setname" value="' + esc(s.name) + '" placeholder="Your first name"></div>';
     } else {
       h += '<h1 class="title" style="margin-top:30px">Reminders</h1><p class="sub">Allow notifications so reminders and your evening summary can reach you.</p>' +
         '<div class="card" style="padding:4px 16px;margin-top:18px">' + row('Notifications', 'Reminders with Done, +1 hour and Tomorrow buttons', '<button class="btn small violet" data-act="allowNotify">Allow</button>') +
         row('Exact times', 'So reminders ring on the minute', '<button class="btn small line" data-act="exactAlarms">Check</button>') + '</div>' +
-        '<p style="font-size:12.5px;color:var(--muted);line-height:1.55;margin-top:14px">Tip: hold the mic for a brain dump, swipe a task right to finish it or left to snooze it, and type “/” for quick commands.</p>';
+        '<p style="font-size:13px;color:var(--muted);line-height:1.55;margin-top:14px">Tip: hold the mic for a brain dump, swipe a task right to finish it or left to snooze it, and type “/” for quick commands.</p>';
     }
     h += '</div><div class="setupfoot"><div>' + (st > 0 ? '<button class="btn line" data-act="setupBack">Back</button>' : '<button class="btn line" data-act="setupSkip">Skip</button>') + '<button class="btn dark" style="flex:1" data-act="setupNext">' + (st === 2 ? 'Start using Orbit' : 'Continue') + '</button></div></div>';
     return h;
@@ -471,7 +490,7 @@
   function keyField(kind, label, value, ph) {
     var st = O.ui.keyTest && O.ui.keyTest[kind];
     var badge = st === 'testing' ? '<span class="btn small line" style="height:44px">Testing…</span>' : st && st.ok ? '<span class="btn small" style="height:44px;background:var(--greenbg);color:var(--greenink)">✓ ' + esc(st.ms) + ' ms</span>' : st && !st.ok ? '<button class="btn small" style="height:44px;background:var(--redbg);color:var(--red)" data-act="testKey" data-k="' + kind + '">Retry</button>' : '<button class="btn small dark" style="height:44px" data-act="testKey" data-k="' + kind + '">Test</button>';
-    return '<div class="field"><label for="key-' + kind + '">' + label + '</label><div class="row2"><input class="inp mono" id="key-' + kind + '" data-key-input="' + kind + '" value="' + esc(value) + '" placeholder="' + ph + '" autocomplete="off" autocapitalize="off" spellcheck="false">' + badge + '</div>' + (st && !st.ok ? '<div style="font-size:12px;color:var(--red);margin-top:6px">' + esc(st.msg) + '</div>' : '') + '</div>';
+    return '<div class="field"><label for="key-' + kind + '">' + label + '</label><div class="row2"><input class="inp mono" id="key-' + kind + '" data-key-input="' + kind + '" value="' + esc(value) + '" placeholder="' + ph + '" autocomplete="off" autocapitalize="off" spellcheck="false">' + badge + '</div>' + (st && !st.ok ? '<div style="font-size:13px;color:var(--red);margin-top:6px">' + esc(st.msg) + '</div>' : '') + '</div>';
   }
   O.keyField = keyField;
 })();
