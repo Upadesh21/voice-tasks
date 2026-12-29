@@ -158,7 +158,7 @@ h1.title { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 42
 .free { height: 26px; border-radius: 10px; background: repeating-linear-gradient(135deg, var(--line2) 0 6px, transparent 6px 12px); font-size: 12px; color: var(--muted); display: flex; align-items: center; padding: 0 12px; }
 .nowline { display: flex; align-items: center; gap: 8px; margin-left: -24px; position: relative; z-index: 1; }
 .narrow .nowline { margin-left: -31px; }
-.nowline i { width: 11px; height: 11px; border-radius: 50%; background: var(--coral); flex: none; animation: nowglow 2.4s ease-in-out infinite; }
+.nowline i { width: 11px; height: 11px; border-radius: 50%; background: var(--coral); flex: none; }
 .nowline b { font-size: 11.5px; font-weight: 700; color: var(--coralink); }
 .nowline span { flex: 1; height: 2px; background: linear-gradient(90deg, var(--coral), rgba(255,122,89,0)); }
 .donefold { display: flex; align-items: center; gap: 8px; padding: 4px 2px; font-size: 12.5px; color: var(--muted); text-align: left; }
@@ -216,14 +216,14 @@ html.dark .capture { background: linear-gradient(to top, var(--bg) 55%, rgba(20,
 .capbar .tags { font-size: 11px; color: #A8A3C8; border: 1px solid #3F3A78; border-radius: 6px; padding: 3px 6px; white-space: nowrap; }
 .narrow .capbar .tags { display: none; }
 .mic { position: relative; width: 46px; height: 46px; border-radius: 50%; color: #fff; display: grid; place-items: center; flex: none; touch-action: none; isolation: isolate; }
-.mic::before { content: ''; position: absolute; top: -3px; right: -3px; bottom: -3px; left: -3px; border-radius: 50%; background: conic-gradient(from 0deg, #3EE0C0, #2A6BFF, #8FE3D2, #0B8574, #3EE0C0); animation: spin 4s linear infinite; z-index: -2; }
-.mic::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #18A892, #0B8574 60%, #086B5E); box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 8px 20px rgba(11,133,116,.4); z-index: -1; animation: micbreathe 3s ease-in-out infinite; }
-.mic .ripple { position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 50%; background: #0B8574; z-index: -3; animation: micpulse 2.6s ease-out infinite; pointer-events: none; }
-.mic .ripple.r2 { animation-delay: 1.3s; }
+.mic::before { content: ''; position: absolute; top: -3px; right: -3px; bottom: -3px; left: -3px; border-radius: 50%; background: conic-gradient(from 0deg, #3EE0C0, #2A6BFF, #8FE3D2, #0B8574, #3EE0C0); z-index: -2; }
+.mic::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #18A892, #0B8574 60%, #086B5E); box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 8px 20px rgba(11,133,116,.4); z-index: -1; }
+.mic .ripple { position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 50%; background: #0B8574; z-index: -3; pointer-events: none; }
+/* An endless animation makes the tablet redraw 60 times a second even when nothing is happening, so the mic only moves while it's pressed. */
+.mic:active::before { animation: spin 1.6s linear infinite; }
+.mic:active .ripple { animation: micpulse 1.6s ease-out infinite; }
+.mic:active .ripple.r2 { animation-delay: .8s; }
 @keyframes micpulse { 0% { transform: scale(1); opacity: .45; } 100% { transform: scale(1.7); opacity: 0; } }
-@keyframes micbreathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.045); } }
-.mic.busy::before { animation-duration: 1s; }
-@media (prefers-reduced-motion: reduce) { .mic::before, .mic::after, .mic .ripple { animation: none; } }
 .mic:active { transform: scale(.95); }
 .preview { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 8px); background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow2); padding: 10px 12px; display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; align-items: center; scrollbar-width: none; }
 .preview::-webkit-scrollbar { display: none; }
@@ -695,8 +695,7 @@ button.syncchip { cursor: pointer; }
 .hsub { font-size: 12px; color: var(--faint); }
 .hlink { font-size: 12px; color: var(--link); font-weight: 600; }
 .hero { background: var(--navy); color: #fff; border-radius: 5px 20px 20px 20px; padding: 18px 20px; display: flex; gap: 18px; align-items: center; position: relative; overflow: hidden; }
-.hero::after { content: ''; position: absolute; right: -60px; top: -70px; width: 200px; height: 200px; border-radius: 40%; background: radial-gradient(circle at 30% 30%, rgba(62,224,192,.35), rgba(42,107,255,.15) 60%, transparent 70%); pointer-events: none; animation: herofloat 9s ease-in-out infinite; }
-@keyframes herofloat { 0%,100% { transform: translate(0,0) rotate(0); } 50% { transform: translate(-14px,10px) rotate(12deg); } }
+.hero::after { content: ''; position: absolute; right: -60px; top: -70px; width: 200px; height: 200px; border-radius: 40%; background: radial-gradient(circle at 30% 30%, rgba(62,224,192,.35), rgba(42,107,255,.15) 60%, transparent 70%); pointer-events: none; }
 .hero .grow { flex: 1; min-width: 0; position: relative; z-index: 1; }
 .hlabel { font-size: 11.5px; font-weight: 700; letter-spacing: .08em; color: #8FE3D2; }
 .htitle { font-size: 21px; font-weight: 700; margin-top: 6px; line-height: 1.28; cursor: pointer; }
@@ -1208,7 +1207,7 @@ html.dark .waquote { background: #1E2A22; }
 .whi { color: var(--accent, #0B8574); display: inline-flex; }
 .wh b { font-size: 13px; }
 .whr { margin-left: auto; font-size: 11.5px; color: var(--faint); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.livedot { width: 6px; height: 6px; border-radius: 50%; background: #2BB673; display: inline-block; animation: nowglow 1.6s infinite; }
+.livedot { width: 6px; height: 6px; border-radius: 50%; background: #2BB673; display: inline-block; }
 .wempty { font-size: 13px; color: var(--muted); line-height: 1.5; padding: 6px 0; }
 .wlink { color: var(--link); font-weight: 600; font-size: 12.5px; padding: 0; background: none; margin-top: 6px; }
 .wsmall { font-size: 11.5px; color: var(--faint); }

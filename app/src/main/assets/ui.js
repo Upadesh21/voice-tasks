@@ -434,7 +434,7 @@
     if (p.cmd === 'move') return p.due ? t + ' → ' + O.fmtWhen({ due: p.due, hasTime: p.hasTime }) : t + ' → (say a time)';
     if (p.cmd === 'done') return t + ' → done';
     if (p.cmd === 'tomorrow') return t + ' → tomorrow';
-    if (p.cmd === 'snooze') return t + ' → in 1 hour';
+    if (p.cmd === 'snooze') return t + ' → ' + (O.hasTime(p.task) && p.task.due > Date.now() ? '1 hour later' : 'in 1 hour');
     if (p.cmd === 'area') return t + ' → ' + (p.area || '(name an area)');
     return '';
   }
@@ -1510,7 +1510,7 @@
       case 'subsToggle': { var an = el.getAttribute('data-area'), ss = O.S(); ss.areasOpen = ss.areasOpen || {}; var wasOpen = ss.areasOpen[an] === true || (ss.areasOpen[an] !== false && O.ui.area === an); ss.areasOpen[an] = !wasOpen; O.save(); O.render(); } break;
       case 'search': closeDrawer(); openSearch(); break;
       case 'done': toggleDone(id, card); break;
-      case 'open': openTask(id); break;
+      case 'open': openTask(id || el.getAttribute('data-id')); break;   // side-panel rows carry their own id
       case 'time': openPicker(id, el); break;
       case 'fold': O.ui.openFolds[el.getAttribute('data-key')] = !O.ui.openFolds[el.getAttribute('data-key')]; O.render(); break;
       case 'dupMerge': mergeDup(); break;
@@ -1536,6 +1536,9 @@
       case 'toggle': { var key = el.getAttribute('data-key'); O.S()[key] = !O.S()[key]; O.save(); O.render(); } break;
       case 'theme': O.S().theme = el.getAttribute('data-k'); O.save(); O.applyTheme(); O.render(); break;
       case 'allowNotify': try { A().requestNotify(); if (A().canNotify()) O.toast('Notifications are on', { tick: true }); else setTimeout(function () { try { if (!A().canNotify()) A().openAppSettings(); } catch (x) { } }, 1500); } catch (x) { } break;
+      case 'appSettings': try { A().openAppSettings(); } catch (x) { } break;
+      case 'soundSettings': try { A().openSoundSettings(); } catch (x) { } break;
+      case 'remindHush': try { localStorage.setItem('orbit-remind-hush', O.dayKey() + el.getAttribute('data-k')); } catch (x) { } O.render(); break;
       case 'exactAlarms': try { if (A().exactAlarmsAllowed()) O.toast('Exact times are allowed', { tick: true }); else A().openExactAlarmSettings(); } catch (x) { } break;
       case 'testReminder': {
         var tr = 'ok';

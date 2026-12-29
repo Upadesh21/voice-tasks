@@ -28,7 +28,7 @@ public class InkOverlay extends View {
     private final Path path = new Path();
     private final java.util.ArrayList<float[]> segs = new java.util.ArrayList<>();   // x0,y0,x1,y1,w for pressure pen
     private final StringBuilder pts = new StringBuilder();
-    private float lx, ly, sx, sy;
+    private float lx, ly, sx, sy, lp = 0.55f;
     private boolean drawing = false, pendingClear = false, stylus = false;
     private long lastMove = 0;
 
@@ -79,7 +79,15 @@ public class InkOverlay extends View {
     private void addPoint(float x, float y, float p) {
         float k = "hl".equals(tool) ? 0.35f : 0.55f;
         sx += (x - sx) * k; sy += (y - sy) * k;
+        put(p);
+    }
+
+    /** Smoothing trails behind the pen, so when it lifts the line is carried on to the exact spot. */
+    private void endAt(float x, float y) { sx = x; sy = y; put(lp); }
+
+    private void put(float p) {
         float dx = sx - lx, dy = sy - ly;
+        lp = p;
         if (dx * dx + dy * dy < 1.6f * density) return;
         if ("pen".equals(tool) && pressure) {
             float w = width * (0.45f + Math.max(0.05f, Math.min(1f, p)) * 0.9f);
@@ -108,7 +116,7 @@ public class InkOverlay extends View {
                 stylus = e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS;
                 path.reset(); segs.clear(); pts.setLength(0);
                 float x = e.getX(), y = e.getY(), p = pressure ? e.getPressure() : 0.55f;
-                lx = sx = x; ly = sy = y;
+                lx = sx = x; ly = sy = y; lp = p;
                 path.moveTo(x, y);
                 pts.append(fmt((x - rx) / density)).append(',').append(fmt((y - ry) / density)).append(',').append(fmt(p));
                 lastMove = e.getEventTime();
@@ -127,6 +135,7 @@ public class InkOverlay extends View {
             case MotionEvent.ACTION_CANCEL: {
                 if (!drawing) return false;
                 drawing = false;
+                if (e.getActionMasked() == MotionEvent.ACTION_UP) endAt(e.getX(), e.getY());   // a cancelled touch has no real end point
                 if (!"pen".equals(tool) || !pressure) path.lineTo(lx, ly);
                 invalidate();
                 boolean held = e.getEventTime() - lastMove > 600;

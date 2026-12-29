@@ -177,14 +177,33 @@
     return Promise.reject(new Error('No download link'));
   }
   // Split a Gutenberg text into chapters and paragraphs (cached on the device as JSON)
-  function parseText(txt) {
+  function parseText(txt, old) {
     txt = String(txt).replace(/\r/g, '');
     var s = txt.search(/\*\*\* ?START OF (THE|THIS) PROJECT GUTENBERG[^\n]*\n/i), e = txt.search(/\*\*\* ?END OF (THE|THIS) PROJECT GUTENBERG/i);
     if (s >= 0) txt = txt.slice(txt.indexOf('\n', s) + 1, e > s ? e : undefined);
-    var blocks = txt.split(/\n\s*\n/).map(function (p) { return p.replace(/\s*\n\s*/g, ' ').replace(/_([^_]+)_/g, '$1').replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+    return splitBlocks(txt.split(/\n\s*\n/).map(function (p) { return p.replace(/\s*\n\s*/g, ' ').replace(/_([^_]+)_/g, '$1').replace(/\s+/g, ' ').trim(); }).filter(Boolean), old);
+  }
+  // "I. Introduction", "II. The Machine", "3. The Letter": numbered headings that count up from 1
+  function romanNum(s) { var v = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 }, n = 0; for (var i = 0; i < s.length; i++) { var a = v[s[i]], b = v[s[i + 1]] || 0; n += a < b ? -a : a; } return n; }
+  function numberedHeads(blocks) {
+    var runs = [], run = null;
+    blocks.forEach(function (p, i) {
+      var m = p.length < 90 && /^([IVXLC]+|\d{1,2})[.:)]\s+(["“‘'(]?[A-Z].*)$/.exec(p); if (!m || /[a-z][,;]$/.test(p)) return;
+      var n = /\d/.test(m[1]) ? +m[1] : romanNum(m[1]);
+      if (n === 1) { run = { next: 2, at: [i] }; runs.push(run); }
+      else if (run && n === run.next) { run.next++; run.at.push(i); }
+    });
+    var out = {};
+    // a real run has 3 or more headings with text between them (a printed contents list has none)
+    runs.forEach(function (r) { var gaps = r.at.slice(1).filter(function (x, k) { return x - r.at[k] > 3; }).length; if (r.at.length >= 3 && gaps >= (r.at.length - 1) / 2) r.at.forEach(function (i) { out[i] = true; }); });
+    return out;
+  }
+  function splitBlocks(blocks, old) {
+    var heads = old ? {} : numberedHeads(blocks);
     var HEAD = /^(chapter|book|part|section|letter|canto|act|scene|lecture)\b[\s.]*[\divxlcdm]*[.:]?/i, ROMAN = /^[IVXLCDM]+\.?$/;
     var chs = [], cur = { t: 'Start', ps: [] };
-    blocks.forEach(function (p) {
+    blocks.forEach(function (p, i) {
+      if (heads[i]) { if (cur.ps.length) chs.push(cur); cur = { t: (cur.ps.length || cur.t === 'Start' || /^contents$/i.test(cur.t) ? '' : cur.t + ' · ') + p.slice(0, 80), ps: [] }; return; }
       var isHead = p.length < 90 && (HEAD.test(p) || ROMAN.test(p) || (p === p.toUpperCase() && /[A-Z]{3}/.test(p) && p.split(' ').length <= 9));
       if (isHead && cur.ps.length >= 3) { chs.push(cur); cur = { t: p.slice(0, 80), ps: [] }; }
       else if (isHead && !cur.ps.length) cur.t = (cur.t === 'Start' ? '' : cur.t + ' · ') + p.slice(0, 80);
@@ -200,13 +219,36 @@
     if (out.length && /^(contents|table of contents|illustrations)$/i.test(out[0].t) && out.length > 2) out[0].skip = true;
     return out.length ? out : [{ t: 'Text', ps: blocks }];
   }
+  // Books split before 2.6.57 may have missed numbered chapters. Places, highlights and margin notes are stored by chapter
+  // number and synced, so a book that already has marks keeps its old split. Others are split again, your place is carried
+  // over to the same paragraph, and b.split2 (synced) tells your other devices to split it the same way.
+  function marked(b) { var r = R(), mine = function (x) { return x.book === b.id && !x.del; }; return r.hl.some(mine) || r.ink.some(mine); }
+  function resplit(b, chs) {
+    var blocks = [];
+    chs.forEach(function (c) { if (c.t && !/ \(cont\.\)$/.test(c.t) && c.t !== 'Start' && c.t !== 'Text') c.t.split(' · ').forEach(function (t) { blocks.push(t); }); c.ps.forEach(function (p) { blocks.push(p); }); });
+    var out = splitBlocks(blocks);
+    if (!b.split2 && b.pos && b.pos.ch != null) {   // (when split2 came from another device, so did the new place)
+      var here = chs[b.pos.ch] && chs[b.pos.ch].ps[b.pos.p || 0], seen = 0, to = null;
+      if (here != null) {
+        chs.forEach(function (c, ci) { c.ps.forEach(function (p, pi) { if (p === here && (ci < b.pos.ch || (ci === b.pos.ch && pi < (b.pos.p || 0)))) seen++; }); });
+        out.forEach(function (c, ci) { c.ps.forEach(function (p, pi) { if (p === here && to === null && seen-- === 0) to = { ch: ci, p: pi }; }); });
+      }
+      b.pos = to || { ch: 0, p: 0 }; b.chTitle = out[b.pos.ch].t;
+    }
+    return out;
+  }
   function bookText(b) {
     if (parsed[b.id]) return Promise.resolve(parsed[b.id]);
-    var pj = O.rdFile.get('book-' + b.id + '.json');
-    if (pj) { try { parsed[b.id] = JSON.parse(pj); return Promise.resolve(parsed[b.id]); } catch (e) { } }
+    var f1 = 'book-' + b.id + '.json', f2 = 'book-' + b.id + '.v2.json';
+    function read(f) { try { return JSON.parse(O.rdFile.get(f) || 'null'); } catch (e) { return null; } }
+    function keep(chs) { parsed[b.id] = chs; O.rdFile.put(f2, JSON.stringify(chs)); O.rdFile.del(f1); if (!b.split2) { b.split2 = true; touch(b); } return chs; }
+    var have = read(f2); if (have) { parsed[b.id] = have; return Promise.resolve(have); }
+    var useNew = b.split2 || !marked(b);
+    have = read(f1);
+    if (have) return Promise.resolve(useNew ? keep(resplit(b, have)) : (parsed[b.id] = have));
     return ensureFile(b).then(function (txt) {
-      var chs = parseText(txt);
-      parsed[b.id] = chs; O.rdFile.put('book-' + b.id + '.json', JSON.stringify(chs));
+      var chs = parseText(txt, !useNew);
+      if (useNew) keep(chs); else { parsed[b.id] = chs; O.rdFile.put(f1, JSON.stringify(chs)); }
       O.rdFile.del('book-' + b.id + '.txt');   // keep only the parsed copy
       return chs;
     });

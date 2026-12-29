@@ -709,7 +709,7 @@
     var nep = window.BS && O.S().bsDate !== false ? BS.long(new Date()) : '';
     var h = (O.ui.narrow && O.phoneTabs ? O.phoneTabs('home') : '') + '<div class="homehead"><div class="grow"><div class="hsub">' + esc(O.WD[new Date().getDay()] + ', ' + new Date().getDate() + ' ' + O.MO[new Date().getMonth()]) + (nep ? ' · ' + esc(nep) : '') + '</div><h1 class="title">' + (edit ? 'Edit Home' : greet) + '</h1></div>' +
       (edit ? '<button class="btn small line" data-act="homeReset">Reset</button><button class="btn small line" data-act="homeAdd">' + I.plus + ' Add widgets</button><button class="btn small dark" data-act="homeEdit">Done</button>' :
-        '<button class="btn small line" data-act="homeEdit">' + I.grid + ' Edit Home</button>') + '</div>' + (O.tzStripHtml ? '<div class="hometz">' + O.tzStripHtml(true) + '</div>' : '');
+        '<button class="btn small line" data-act="homeEdit">' + I.grid + ' Edit Home</button>') + '</div>' + (O.tzStripHtml ? '<div class="hometz">' + O.tzStripHtml(true) + '</div>' : '') + (edit ? '' : O.reminderBanner());
     if (edit) h += '<div class="wtip">Drag ' + (I.grip || '⋮') + ' to move · ' + I.resize + ' to change size · ✕ to remove</div>';
     h += '<div class="wboard' + (edit ? ' editing' : '') + (O.ui.homePainted ? ' still' : '') + '">' + L.map(function (x, i) {
       var w = W[x.id], body = '';

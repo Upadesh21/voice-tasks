@@ -858,6 +858,26 @@ public class MainActivity extends Activity implements Recorder.Listener {
         }
 
         @JavascriptInterface public void openAppSettings() { openSettingsIntent(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
+        @JavascriptInterface public void openSoundSettings() { openSettingsIntent(new Intent(Settings.ACTION_SOUND_SETTINGS)); }
+        /** What would stop a reminder from being seen or heard right now: "ok", "noperm", "off", "dnd" or "silent". */
+        @JavascriptInterface
+        public String reminderHealth() {
+            try {
+                if (!MainActivity.this.canNotify()) return "noperm";
+                android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm == null) return "ok";
+                if (!nm.areNotificationsEnabled()) return "off";
+                ReminderReceiver.ensureChannel(MainActivity.this);
+                android.app.NotificationChannel ch = nm.getNotificationChannel(ReminderReceiver.CHANNEL);
+                if (ch != null && ch.getImportance() == android.app.NotificationManager.IMPORTANCE_NONE) return "off";
+                int f = nm.getCurrentInterruptionFilter();
+                if (f != android.app.NotificationManager.INTERRUPTION_FILTER_ALL && f != android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN) return "dnd";
+                android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am != null && (am.getRingerMode() == android.media.AudioManager.RINGER_MODE_SILENT
+                        || (am.getRingerMode() == android.media.AudioManager.RINGER_MODE_NORMAL && am.getStreamVolume(android.media.AudioManager.STREAM_NOTIFICATION) == 0))) return "silent";
+            } catch (Exception ignored) { }
+            return "ok";
+        }
         @JavascriptInterface public void openBatterySettings() { openSettingsIntent(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
         /** Returns "ok", or why a reminder couldn't appear: "noperm" (notifications not allowed) or "off" (turned off for Orbit). */
         @JavascriptInterface

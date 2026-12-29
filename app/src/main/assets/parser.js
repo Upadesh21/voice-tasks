@@ -88,11 +88,13 @@
     var spans = [];
     var today = startOfDay(now);
     var day = null, exact = null, hour = null, minute = null, part = null;
+    var lastHit = '', dayText = '', clock = '', range = false;   // what was matched, so settleDates knows how sure we are
 
     function take(re, fn) {
       var m = re.exec(s);
       if (!m) return false;
       if (fn(m) === false) return false;
+      lastHit = m[0].trim();
       spans.push([m.index, m.index + m[0].length]);
       s = s.slice(0, m.index) + blank(m[0].length) + s.slice(m.index + m[0].length);
       return true;
@@ -100,6 +102,7 @@
     function nextWeekday(target, prefix) {
       var diff = (target - now.getDay() + 7) % 7;
       if (diff === 0 && prefix !== 'this') diff = 7;
+      if (diff === 1 && prefix === 'next') diff = 8;   // on a Tuesday, "next Wednesday" isn't tomorrow
       return addDays(today, diff);
     }
     function resolveDate(d, mo, y) {
@@ -109,6 +112,21 @@
       if (dt.getMonth() !== mo) return null;
       if (!y && dt < today) dt = new Date(year + 1, mo, d);
       return dt;
+    }
+
+    // ranges: "3-4pm", "from 11 to 1pm", "2:00-3:30" start at the first time (before dates, so "3-4 pm" isn't 3 April)
+    if (!/^\s*(?:please\s+)?(?:move|change|reschedule|shift|push|postpone)\b/.test(s)) {
+      take(/(?:\b(?:from|at|by|around|between)\s+)?\b(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?\s*(?:-|–|—|\bto\b|\btill\b|\buntil\b|\band\b)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\b\.?|p\.?m\b\.?)?(?![\d\/:-])/, function (m) {
+        var h = +m[1], mi = +(m[2] || 0), h2 = +m[4], mi2 = +(m[5] || 0), a1 = (m[3] || '').charAt(0), a2 = (m[6] || '').charAt(0);
+        if (!a2 && !(m[2] && m[5])) return false;   // "2-3 people", "1-2"
+        if (/\band\b/.test(m[0]) && !/^\s*between/.test(m[0])) return false;
+        if (h > 23 || mi > 59 || h2 > 23 || mi2 > 59 || (a2 && (!h || h > 12 || !h2 || h2 > 12))) return false;
+        if (a2) {
+          if (!a1) a1 = (h % 12) * 60 + mi < (h2 % 12) * 60 + mi2 ? a2 : (a2 === 'p' ? 'a' : 'p');   // 11-1pm starts in the morning
+          h = h % 12 + (a1 === 'p' ? 12 : 0);
+        } else if (h >= 1 && h <= 7) h += 12;
+        hour = h; minute = mi; clock = 'strong'; range = true;
+      });
     }
 
     // relative: in half an hour / in 3 hours / in 2 days
@@ -133,6 +151,9 @@
         else { day = today; hour = 18; minute = 0; }
       }) ||
       take(/\b(?:by\s+|on\s+|over\s+)?(?:this\s+|the\s+)?weekend\b/, function () { day = addDays(today, (6 - now.getDay() + 7) % 7); }) ||
+      take(/\b(?:on\s+|by\s+)?(?:next\s+week\s+(?:on\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)|(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\s+(?:of\s+)?next\s+week)\b/, function (m) {
+        day = addDays(today, ((1 - now.getDay() + 7) % 7 || 7) + (WD[m[1] || m[2]] + 6) % 7);
+      }) ||
       take(/\b(?:by\s+|in\s+)?next\s+week\b/, function () { var diff = (1 - now.getDay() + 7) % 7 || 7; day = addDays(today, diff); }) ||
       take(/\b(?:by\s+|in\s+)?next\s+month\b/, function () { day = new Date(now.getFullYear(), now.getMonth() + 1, 1); }) ||
       take(new RegExp('\\b(?:on\\s+|by\\s+|before\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + MONTH_RE + '\\b(?:,?\\s+(\\d{4}))?'), function (m) {
@@ -164,8 +185,10 @@
       });
     }
 
+    if (day) dayText = lastHit;
+
     // times
-    if (!exact) {
+    if (!exact && !range) {
       take(/(?:\b(?:at|by|around|before|@)\s*)?\b(\d{1,2})[:.](\d{2})\s*(a\.?\s?m\.?|p\.?\s?m\.?)?(?![\d\/])/, function (m) {
         var h = parseInt(m[1], 10), mi = parseInt(m[2], 10);
         if (h > 23 || mi > 59) return false;
@@ -173,7 +196,7 @@
         if (ap === 'p' && h < 12) h += 12;
         if (ap === 'a' && h === 12) h = 0;
         if (!ap && h >= 1 && h <= 7) h += 12;
-        hour = h; minute = mi;
+        hour = h; minute = mi; clock = ap || m[0].indexOf(':') >= 0 ? 'strong' : 'weak';
       }) ||
       take(/(?:\b(?:at|by|around|before|@)\s*)?\b(\d{1,2})\s*(a\.?\s?m\.?|p\.?\s?m\.?|o'?\s?clock)(?=\W|$)/, function (m) {
         var h = parseInt(m[1], 10);
@@ -182,16 +205,17 @@
         if (ap === 'p' && h < 12) h += 12;
         if (ap === 'a' && h === 12) h = 0;
         if (ap === 'o' && h >= 1 && h <= 7) h += 12;
-        hour = h; minute = 0;
+        hour = h; minute = 0; clock = 'strong';
       }) ||
       take(/\b(?:at|by|around|before)\s+(\d{1,2})\b(?!\s*(?:minutes?|mins?|hours?|hrs?|days?|weeks?|months?|people|persons?|times|items|tasks|pieces|units|%|st|nd|rd|th|[\/\-]))/, function (m) {
         var h = parseInt(m[1], 10);
         if (h < 1 || h > 23) return false;
         if (h <= 7) h += 12;
-        hour = h; minute = 0;
+        hour = h; minute = 0; clock = 'weak';
       }) ||
       take(/\b(?:at\s+|by\s+|around\s+)?(noon|midday|midnight)\b/, function (m) {
         if (m[1] === 'midnight') { hour = 23; minute = 59; } else { hour = 12; minute = 0; }
+        clock = 'strong';
       });
       take(/\b(?:in\s+the\s+|this\s+|by\s+|at\s+)?(morning|afternoon|evening|night)\b/, function (m) {
         if (hour == null) part = m[1];
@@ -211,7 +235,7 @@
         due = new Date(now.getTime()); due.setMinutes(0, 0, 0); due.setHours(due.getHours() + 1);
       }
     }
-    return { due: due, hasTime: hasTime, spans: spans };
+    return { due: due, hasTime: hasTime, spans: spans, day: day, dayText: dayText, exact: !!exact, clock: clock, part: part, range: range };
   }
 
   // ---------- title cleanup ----------
@@ -714,6 +738,7 @@
     var lines = [
       'You are the assistant inside "Orbit", a personal to-do app used by a project manager in Kathmandu, Nepal. Speech or text may be English with a Nepali accent, Nepali, or a Nepali-English mix. Always write task titles and notes in clear, natural English, even when the input is Nepali.',
       'Current local date and time: ' + days[now.getDay()] + ' ' + localIso(now) + ' (UTC' + tzOffset(now) + '). Numeric dates are day/month.',
+      'Calendar (look dates up here, never work them out yourself): ' + [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map(function (n) { var d = addDays(startOfDay(now), n); return days[d.getDay()].slice(0, 3) + ' ' + localIso(d).slice(0, 10) + (n === 0 ? ' (today)' : n === 1 ? ' (tomorrow)' : ''); }).join(', ') + '.',
       'Areas and their subcategories (use these exact names; "company" means area, "department" means subcategory):', areaLines.join('\n'),
       CLIENTS.length ? 'KNOWN CLIENTS: ' + CLIENTS.map(function (c) { return c.name; }).join(', ') : '',
       'Words and names to spell exactly like this (e.g. "screen cube" or "screen queue" means ScreenQ, "order queue" means OrderQ): ' + vocabulary(settings).slice(0, 150).join(', ') + '.',
@@ -735,9 +760,9 @@
         '- "ask": a question about their tasks, e.g. "what is due for ScreenQ this week?". Answer briefly and list matching task ids.');
     }
     lines.push(
-      'Task fields: title (short imperative, 3 to 9 words, no date/time/priority/repeat words, but specific enough to know what it is about: name the client, product or person, e.g. "Fix checkout timeout on Taaza online ordering", not "Fix issue"), company (area name or null if unclear), department (a subcategory of that area or null), due ("YYYY-MM-DDTHH:MM" local, or null), has_time (true if a time of day was said), notes (the task\'s detailed context as 2 to 6 lines, each starting with "- ": what exactly needs doing, who asked or who it is for, why it matters, every detail, number, name, link or deadline the user mentioned, and useful background from the CONTEXT FILE about the client, product or person involved, e.g. their role or the client\'s plan; write clear English, bold nothing; never invent facts that are not in the input or the context file; "" only if there is truly nothing to add), priority (1 if urgent/important/ASAP else 0), repeat (null or {"freq":"daily"|"workdays"|"weekly"|"monthly"|"yearly","interval":1,"days":[0-6 weekday numbers, Sunday=0]}), person (who the task is for or delegated to, e.g. "ask Nischal to fix checkout" -> person "Nischal", title "Ask Nischal to fix checkout"; else null), minutes (rough length in minutes if obvious, else null), tags (list of client/restaurant names the task is about, using the KNOWN CLIENTS spelling when it matches, e.g. ["Taaza Bistro"]; [] if none), waiting_on (true when the task is mainly the job of another person and the user is waiting for it, e.g. "Nischal will send the menu" or "waiting for Bishwa to sign"; false when the user does it), duplicate_of (id of an EXISTING OPEN TASK that is clearly the same job, else null), confident (false if you are unsure what was meant or where it belongs).',
+      'Task fields: title (short imperative, 3 to 9 words, no date/time/priority/repeat words, but specific enough to know what it is about: name the client, product or person, e.g. "Fix checkout timeout on Taaza online ordering", not "Fix issue"), company (area name or null if unclear), department (a subcategory of that area or null), due ("YYYY-MM-DDTHH:MM" local, or null), has_time (true if a time of day was said), when (the user\'s exact words for this task\'s date and time, copied from the input, e.g. "by Friday 4pm"; "" if none; for a time range like "3-4pm" the task is due at the START, 15:00), notes (the task\'s detailed context as 2 to 6 lines, each starting with "- ": what exactly needs doing, who asked or who it is for, why it matters, every detail, number, name, link or deadline the user mentioned, and useful background from the CONTEXT FILE about the client, product or person involved, e.g. their role or the client\'s plan; write clear English, bold nothing; never invent facts that are not in the input or the context file; "" only if there is truly nothing to add), priority (1 if urgent/important/ASAP else 0), repeat (null or {"freq":"daily"|"workdays"|"weekly"|"monthly"|"yearly","interval":1,"days":[0-6 weekday numbers, Sunday=0]}), person (who the task is for or delegated to, e.g. "ask Nischal to fix checkout" -> person "Nischal", title "Ask Nischal to fix checkout"; else null), minutes (rough length in minutes if obvious, else null), tags (list of client/restaurant names the task is about, using the KNOWN CLIENTS spelling when it matches, e.g. ["Taaza Bistro"]; [] if none), waiting_on (true when the task is mainly the job of another person and the user is waiting for it, e.g. "Nischal will send the menu" or "waiting for Bishwa to sign"; false when the user does it), duplicate_of (id of an EXISTING OPEN TASK that is clearly the same job, else null), confident (false if you are unsure what was meant or where it belongs).',
       'If a date is given without a time use ' + (settings.defaultTime || '09:00') + '. "Tonight" means 20:00. A repeating task without a date starts at its next occurrence.',
-      'Edit fields: id plus only the fields that change, from: title, due, has_time, done (true), delete (true), priority, person, company, department, notes, repeat.',
+      'Edit fields: id plus only the fields that change, from: title, due, has_time, when (the exact words for the new date), done (true), delete (true), priority, person, company, department, notes, repeat.',
       'Tokens like #OrderQ or #web set the area/subcategory, @Name sets the person, and ! means urgent; remove them from titles.',
       'Respond with JSON only: {"transcript":"","action":"add","tasks":[],"edits":[],"answer":"","answer_ids":[],"language_note":""}'
     );
@@ -826,7 +851,7 @@
       minutes: mins > 0 && mins <= 600 ? mins : null, duplicateOf: t.duplicate_of ? String(t.duplicate_of) : null,
       confident: t.confident !== false, subtasks: [], selected: true,
       tags: Array.isArray(t.tags) ? t.tags.filter(Boolean).map(function (x) { return clientName(String(x).replace(/^#/, '')); }).slice(0, 4) : [],
-      waiting: !!t.waiting_on && !!t.person
+      waiting: !!t.waiting_on && !!t.person, when: t.when ? String(t.when) : ''
     };
   }
 
@@ -846,8 +871,83 @@
     return txt;
   }
 
+  // ---------- dates: the AI finds the words, the calendar does the maths ----------
+  // Language models are unreliable at "which date is Friday?", so when the user's own words name a day, parseWhen decides.
+  // The AI's date is kept when the words are vague ("next week"), relative to something else ("the day after Friday"), in
+  // another time zone, or name several days and the AI picked one of them.
+  var WDN = '(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?';
+  var HEDGED = new RegExp('\\b(?:after|except|not|instead\\s+of|from|since)\\s+(?:the\\s+|next\\s+|this\\s+)?' + WDN + '\\b|\\bweeks?\\s+(?:from|after)\\b|\\bfollowing\\b|\\b(?:first|last|second|third|2nd|3rd)\\s+(?:' + WDN + '|working|business|week|day)\\b|\\bnext\\s+week\\b.*\\b' + WDN + '\\b', 'i');
+  var FAR_ZONE = /\b(?:gmt|utc|ist|bst|cet|cest|aest|aedt|jst|sgt|gst|mst|mdt)\b|\b(?:india|indian|london|uk|us|new\s+york|dubai|sydney|australian?)\s+time\b/i;
+  function daysIn(text, now, opts) {
+    var s = String(text), out = [];
+    for (var i = 0; i < 4; i++) {
+      var w = parseWhen(s, now, opts);
+      if (!w.day) break;
+      out.push(w);
+      s = blankSpans(' ' + s + ' ', w.spans).slice(1);
+    }
+    return out;
+  }
+  function settle(t, words, now, opts) {
+    words = String(words || '');
+    var rep = parseRepeat(words); if (rep.repeat) words = blankSpans(words, rep.spans);
+    if (!words.trim() || HEDGED.test(words) || FAR_ZONE.test(words)) return;
+    var w = parseWhen(words, now, opts), ai = t.due ? new Date(t.due) : null, aiTimed = !!(ai && t.hasTime);
+    if (w.exact) { if (ai) { t.due = w.due.getTime(); t.hasTime = true; } return; }
+    if (!w.day) {   // only a time was said: the AI's day stands, but a range starts at its first time
+      if (w.range && aiTimed) { ai.setHours(w.due.getHours(), w.due.getMinutes(), 0, 0); t.due = ai.getTime(); }
+      return;
+    }
+    if (/\b(?:next|end\s+of)\b.*\b(?:week|month)\b|weekend/.test(w.dayText)) { if (ai) return; }
+    if (!ai && !/^(?:by|on|before|next|this|tomorrow|tomorow|tommorow|tommorrow|tmrw|tmr|today|tonight|in|within)\b/.test(w.dayText)) return;   // "Taco Tuesday menu": the AI saw no date in it
+    var day = w.day;
+    if (ai) {
+      var days = daysIn(words, now, opts);
+      if (days.length > 1 && days.some(function (x) { return sameDay(x.day, ai); })) return;
+      if (/^next\s/.test(w.dayText) && ai.getDay() === day.getDay() && ai > addDays(startOfDay(now), 2) && Math.abs(startOfDay(ai) - day) < 7.5 * 864e5) day = startOfDay(ai);   // "next Friday": this coming one or the one after, both fair, but never tomorrow
+    }
+    var due = new Date(day.getTime()), timed = true;
+    if (w.clock === 'strong' || (w.part && !aiTimed)) due.setHours(w.due.getHours(), w.due.getMinutes(), 0, 0);
+    else if (aiTimed) due.setHours(ai.getHours(), ai.getMinutes(), 0, 0);
+    else if (!ai) { due = new Date(w.due.getTime()); timed = w.hasTime; }
+    else { due.setHours(opts.defaultHour, opts.defaultMinute, 0, 0); if (due <= now) due = new Date(w.due.getTime()); timed = false; }
+    t.due = due.getTime(); t.hasTime = timed;
+  }
+  function plainWords(s) { return ' ' + String(s || '').toLowerCase().replace(/[^a-z0-9:.\/\u0900-\u097F]+/g, ' ').trim() + ' '; }
+  // source: { text } for typed or spoken words; without text (audio, handwriting) the AI's own transcript is used.
+  function settleDates(tasks, edits, source, transcript, now, opts) {
+    var text = String(source.text || transcript || ''), all = plainWords(text);
+    var segs = splitTasks(text), used = {};
+    function quoted(o) { return o.when && all.indexOf(plainWords(o.when)) >= 0 ? o.when : ''; }
+    function segFor(t) {
+      if (tasks.length === 1 && segs.length === 1) return text;
+      var best = -1, bn = 0, tw = plainWords(t.title).split(' ').filter(function (x) { return x.length > 2; });
+      if (segs.length !== tasks.length) return '';
+      segs.forEach(function (sg, i) { if (used[i]) return; var p = plainWords(sg), n = tw.filter(function (x) { return p.indexOf(' ' + x + ' ') >= 0; }).length; if (n > bn) { bn = n; best = i; } });
+      if (best < 0) return '';
+      used[best] = 1; return segs[best];
+    }
+    tasks.forEach(function (t) {
+      var q = quoted(t), seg = segFor(t);
+      if (q && seg) {   // the quote says which day; the full line may add the time
+        var a = parseWhen(q, now, opts), b = parseWhen(seg, now, opts);
+        if (HEDGED.test(seg) || FAR_ZONE.test(seg)) return;
+        if (!a.day || (b.day && sameDay(a.day, b.day) && !a.clock && !a.part)) q = seg;
+      }
+      if (q || seg) settle(t, q || seg, now, opts);
+    });
+    edits.forEach(function (e) {
+      if (!e.due) return;
+      var q = quoted(e), tail = edits.length === 1 && /^[\s\S]*\b(?:to|until|till)\s+(.+)$/i.exec(text);
+      if (HEDGED.test(tail ? tail[1] : q)) return;
+      if (tail && parseWhen(tail[1], now, opts).day) settle(e, tail[1], now, opts);
+      else if (q && parseWhen(q, now, opts).day) settle(e, q, now, opts);
+    });
+  }
+
   // Works for both Gemini and Groq (OpenAI-style) responses.
-  function parseGemini(raw, now, settings) {
+  // Pass source only for the user's own words ({ text } or {}), never for shared messages, whose "tomorrow" may be old.
+  function parseGemini(raw, now, settings, source) {
     var obj = JSON.parse(aiText(raw));
     if (Array.isArray(obj)) obj = { action: 'add', tasks: obj };
     var opts = timeOpts(settings);
@@ -865,8 +965,18 @@
       if (e.department && DEPTS.indexOf(e.department) >= 0) out.department = e.department;
       if (e.notes) out.notes = String(e.notes);
       if ('repeat' in e) out.repeat = normRepeat(e.repeat);
+      if (e.when) out.when = String(e.when);
       return out;
     });
+    if (source) settleDates(tasks, edits, source, obj.transcript, now || new Date(), opts);
+    tasks.forEach(function (t) {   // "every Friday" can't start on a Wednesday
+      delete t.when;
+      if (!t.due || !t.repeat || t.repeat.freq !== 'weekly' || !t.repeat.days.length) return;
+      var d = new Date(t.due), g = 0;
+      while (t.repeat.days.indexOf(d.getDay()) < 0 && g++ < 7) d.setDate(d.getDate() + 1);
+      t.due = d.getTime();
+    });
+    edits.forEach(function (e) { delete e.when; });
     var action = ['add', 'edit', 'ask'].indexOf(obj.action) >= 0 ? obj.action : (edits.length ? 'edit' : 'add');
     return { action: action, tasks: tasks, edits: edits, answer: String(obj.answer || ''), answerIds: (obj.answer_ids || []).map(String), transcript: String(obj.transcript || ''), languageNote: String(obj.language_note || '') };
   }

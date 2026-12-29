@@ -673,7 +673,7 @@
     var kpi = '<div class="kpis">' +
       '<div class="kpi"><small>Done</small><b>' + st.done + '<span> of ' + st.planned + '</span></b><em>' + (st.planned ? pct + '% of ' + (isToday ? 'today' : 'the day') : 'nothing planned') + '</em></div>' +
       '<div class="kpi"><small>Focus</small><b>' + (st.focus ? O.fmtDur(st.focus) : '0 m') + '</b><em>' + st.sessions + ' session' + (st.sessions === 1 ? '' : 's') + '</em></div>' +
-      '<div class="kpi"><small>On time</small><b>' + (st.onTime == null ? '—' : st.onTime + '%') + '</b><em>' + (carried ? carried + ' carried over' : st.timedDone ? 'of ' + st.timedDone + ' timed tasks' : 'no timed tasks') + '</em></div>' +
+      '<div class="kpi"><small>On time</small><b>' + (st.onTime == null ? '—' : st.onTime + '%') + '</b><em>' + (st.timed ? st.onTimeN + ' of ' + st.timed + ' timed tasks' : 'no timed tasks') + (carried ? ' · ' + carried + ' carried over' : '') + '</em></div>' +
       '<div class="kpi"><small>Captured</small><b>' + st.captured + '</b><em>' + (st.voice ? st.voice + ' by voice' : st.shared ? st.shared + ' shared' : 'new tasks') + '</em></div></div>';
     var text;
     if (isToday && O.ui.summaryBusy) text = '<div class="sumtext shim" style="color:var(--muted)">Writing your summary…</div>';

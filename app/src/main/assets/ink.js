@@ -116,7 +116,7 @@
     var settings = O.aiSettings();
     var preset = O.groqModels().then(function () { return O.askVision(readTasksPrompt(), images); }).then(function (r) {
       if (!r.ok) { O.toast(O.friendlyError(r.kind) + '. Your writing is saved in Notes.', { ms: 5000 }); keepAsNote(pages, 'tasks'); return { ok: true, tasks: [] }; }
-      try { var res = P.parseGemini(r.body, new Date(), settings); res.ok = true; res.via = r.via; return res; }
+      try { var res = P.parseGemini(r.body, new Date(), settings, {}); res.ok = true; res.via = r.via; return res; }
       catch (e) { keepAsNote(pages, 'tasks'); return { ok: true, tasks: [] }; }
     });
     O.reviewTasks('handwriting', {
@@ -347,7 +347,7 @@
       if (erasing) { erasing = false; if (st.erase && st.erase.length) { st.hist.push({ erase: st.erase }); st.redo = []; } st.erase = null; chrome(); return; }
       if (!stroke) return;
       var p = pt(e);
-      if (!stroke.straight && stroke.p.length >= 2) { var q = stroke.p; if (Math.hypot(p[0] - q[q.length - 2], p[1] - q[q.length - 1]) > 1.5) { q.push(Math.round(p[0]), Math.round(p[1])); if (stroke.q != null) stroke.q += stroke.q.slice(-1); } }
+      if (e.type === 'pointerup' && !stroke.straight && stroke.p.length >= 2) { /* a cancelled touch reports 0,0 */ var q = stroke.p; if (Math.hypot(p[0] - q[q.length - 2], p[1] - q[q.length - 1]) > 1.5) { q.push(Math.round(p[0]), Math.round(p[1])); if (stroke.q != null) stroke.q += stroke.q.slice(-1); } }
       st.pages[st.page].s.push(stroke); st.dirty = true; st.hist.push({ add: stroke }); st.redo = [];
       if (stroke.t === 'hl') redrawBase(); else { tf(gb); drawStroke(gb, stroke, { dark: dark }); }   // ink is added on top; only highlights need a full redraw
       stroke = null; predicted = []; clearLive(); chrome();
