@@ -1643,3 +1643,5 @@ html.dark .habmap i.l1, html.dark .habkey i.l1 { background: #23504A; } html.dar
 .hm small, .hm i { white-space: normal; overflow: visible; }
 .banner + .wboard { margin-top: 12px; }
 .askmore { margin-top: 10px; font-size: 13px; font-weight: 600; color: var(--amber); }
+.wxnow .aqi small { color: inherit; }
+.wxhrs small { font-size: 13px; }

@@ -319,7 +319,7 @@
     if (O.loadWeather && !wxAsked) { wxAsked = true; O.loadWeather().then(function (w) { if (w && w.data && !wxShown) { wxShown = true; redraw(); } }); setTimeout(function () { wxAsked = false; }, 10 * 60000); }
   }
   var wxAsked = false, wxShown = false;
-  function aqiInfo(v) { return v == null ? null : v <= 50 ? ['Good', '#E6F6EE', GREEN] : v <= 100 ? ['Moderate', '#FFF6DC', '#8A6400'] : v <= 150 ? ['Sensitive', '#FFF0DE', '#9A5B00'] : v <= 200 ? ['Unhealthy', '#FDE7E3', RED] : ['Very unhealthy', '#F6E0F0', '#8A2C70']; }
+  function aqiInfo(v) { return v == null ? null : v <= 50 ? ['Good', 'var(--greenbg)', 'var(--greenink)'] : v <= 150 ? [v <= 100 ? 'Moderate' : 'Sensitive', 'var(--amberbg)', 'var(--amber)'] : [v <= 200 ? 'Unhealthy' : 'Very unhealthy', 'var(--coralbg)', 'var(--coralink)']; }
   function wWeather(size) {
     var w = O.weather, x = data('wx2') || {};
     if (!w || !w.data || !w.data.current) return head(I.cloud, 'Weather') + (O.S().city ? loading() : empty('Set your city in Settings › Notes & weather.'));
