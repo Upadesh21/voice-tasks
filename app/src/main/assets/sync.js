@@ -40,7 +40,8 @@
   O.syncPayload = function (withKeys) {
     var s = O.S(), me = info();
     var p = { v: 1, id: me.id, name: me.name, ips: me.ips || [], at: Date.now(), tasks: O.data.tasks, notes: O.data.notes || [], focus: O.data.focus || [], summaries: O.data.summaries || {}, habits: O.data.habits || [], checklists: O.data.checklists || [], runs: O.data.runs || [], journal: O.data.journal || {}, weekly: O.data.weekly || {}, scratch: O.data.scratch || null,
-      settings: subset(s), settingsAt: s.settingsAt || 0 };
+      settings: subset(s), settingsAt: s.settingsAt || 0,
+      review: (O.data.review || []).filter(function (r) { return r && Date.now() - (r.updated || r.at || 0) < 14 * 864e5; }), mailSeen: O.data.mailSeen || {} };
     if (O.rdSyncPayload) try { p.reading = O.rdSyncPayload(); } catch (e) { }
     if (withKeys && (s.apiKey || s.groqKey || s.cerebrasKey || s.mistralKey)) p.keys = { apiKey: s.apiKey || '', groqKey: s.groqKey || '', cerebrasKey: s.cerebrasKey || '', mistralKey: s.mistralKey || '', at: s.keysAt || 0 };
     return p;
@@ -71,6 +72,9 @@
       d.habits = d.habits || []; changed += mergeList(d.habits, p.habits);
       d.checklists = d.checklists || []; changed += mergeList(d.checklists, p.checklists);
       d.runs = d.runs || []; changed += mergeList(d.runs, p.runs);
+      // emails labelled in Gmail (and other things waiting for review) show on every device; each email is read once
+      d.review = d.review || []; changed += mergeList(d.review, p.review);
+      d.mailSeen = d.mailSeen || {}; Object.keys(p.mailSeen || {}).forEach(function (k) { if (!d.mailSeen[k]) d.mailSeen[k] = p.mailSeen[k]; });
       ['journal', 'weekly'].forEach(function (key) {
         d[key] = d[key] || {};
         Object.keys(p[key] || {}).forEach(function (k) { var r = p[key][k], l = d[key][k]; if (r && (!l || (r.updated || r.at || 0) > (l.updated || l.at || 0))) { d[key][k] = r; changed++; } });
@@ -127,44 +131,63 @@
   };
 
   // ---- outgoing (this device asks a peer) ----
-  var busy = false, timer = null;
+  // All devices are asked at the same time, with short timeouts, so one sleeping tablet never holds up the rest,
+  // and the spinner always stops (hard limit below).
+  var busy = false, again = false, timer = null, LIMIT = 45000;
   function scheduleSync(ms) {
     if (!O.data || !peers().length || !has('syncRequest')) return;
     clearTimeout(timer);
     timer = setTimeout(function () { O.syncNow(false); }, ms);
   }
-  function syncOne(p) {
+  function why(body) {
+    var b = String(body || '');
+    if (/403|not paired/.test(b)) return 'unpaired';
+    if (/busy/.test(b)) return 'busy';
+    if (/refused|ECONNREFUSED/i.test(b)) return 'closed';
+    return 'unreachable';
+  }
+  function syncOne(p, found) {
+    var f = found[p.id];
+    if (f && f.host && f.host !== p.host) p.host = f.host;   // it got a new address on the Wi-Fi
+    if (!p.host) { p.error = 'unreachable'; return Promise.resolve(0); }
     var body = JSON.stringify(O.syncPayload(p.keys));
-    return O.call('syncRequest', [p.host, p.secret, body], 30000).then(function (r) {
-      if (r.ok) return r;
-      // The other device may have a new address: look for it on the network and try once more.
-      return O.call('syncDiscover', [], 4000).then(function (d) {
-        var found = null;
-        try { found = JSON.parse(d.body || '[]').filter(function (x) { return x.id === p.id; })[0]; } catch (e) { }
-        if (!found || found.host === p.host) return r;
-        p.host = found.host;
-        return O.call('syncRequest', [p.host, p.secret, body], 30000);
-      });
-    }).then(function (r) {
-      if (!r.ok) { p.error = /403|not paired/.test(r.body || '') ? 'unpaired' : 'unreachable'; return 0; }
-      p.error = ''; p.last = Date.now();
+    return O.call('syncRequest', [p.host, p.secret, body], 22000).then(function (r) {
+      if (!r.ok) { p.error = why(r.body); p.seen = !!f; return 0; }
+      p.error = ''; p.seen = true; p.last = Date.now();
       var n = 0;
       try { n = O.mergeRemote(JSON.parse(r.body)); } catch (e) { }
       return n;
-    });
+    }, function () { p.error = 'unreachable'; return 0; });
   }
   O.syncNow = function (manual) {
-    if (busy || !peers().length || !O.online()) { if (manual && !O.online()) O.toast('Connect to Wi-Fi to sync'); return Promise.resolve(); }
-    busy = true; O.ui.syncing = true; refreshChip();
-    var list = peers().slice(), total = 0, okCount = 0;
-    var chain = list.reduce(function (pr, p) { return pr.then(function () { return syncOne(p).then(function (n) { total += n; if (!p.error) okCount++; }); }); }, Promise.resolve());
-    return chain.then(function () {
+    if (busy) { again = true; if (manual) O.toast('Already syncing…'); return Promise.resolve(); }
+    if (!peers().length) return Promise.resolve();
+    if (!O.online()) { if (manual) O.toast('Connect to Wi-Fi to sync'); return Promise.resolve(); }
+    busy = true; again = false; O.ui.syncing = true; refreshChip(); refreshDevices();
+    var list = peers().slice(), total = 0, ended = false;
+    function finish() {
+      if (ended) return; ended = true;
       busy = false; O.ui.syncing = false;
-      merging = true; origSave.call(O); merging = false;
-      refreshChip(); refreshDevices();
-      if (manual) O.toast(okCount ? (total ? 'Synced ' + total + ' change' + (total === 1 ? '' : 's') : 'Everything is up to date') : 'Couldn\'t reach your other devices. Is Orbit open on them, on the same Wi-Fi?', { ms: 4000 });
-      else if (total) note('Synced ' + total + ' change' + (total === 1 ? '' : 's'));
-    });
+      try { merging = true; origSave.call(O); } catch (e) { } finally { merging = false; }
+      try { refreshChip(); refreshDevices(); if (O.railRefresh) O.railRefresh(); } catch (e) { }
+      var ok = list.filter(function (p) { return !p.error; }), bad = list.filter(function (p) { return p.error; });
+      if (manual) {
+        var msg = ok.length ? (total ? 'Synced ' + total + ' change' + (total === 1 ? '' : 's') : 'Everything is up to date') + (bad.length ? ' · couldn\'t reach ' + bad.map(function (p) { return p.name; }).join(', ') : '') :
+          bad.some(function (p) { return p.error === 'unpaired'; }) ? 'A device removed the pairing. Pair it again in Devices.' : 'Couldn\'t reach your other devices. Open Orbit on them (same Wi-Fi) and try again.';
+        O.toast(msg, bad.length ? { ms: 6000, action: 'Devices', onAction: function () { O.go('devices'); } } : { ms: 4000 });
+      } else if (total) note('Synced ' + total + ' change' + (total === 1 ? '' : 's'));
+      if (again) scheduleSync(1500);
+    }
+    var guard = setTimeout(function () { list.forEach(function (p) { if (p._pending) p.error = 'unreachable'; }); finish(); }, LIMIT);
+    // one quick look around the Wi-Fi first, so devices with a new address are found straight away
+    O.call('syncDiscover', [], 3500).then(function (d) {
+      var found = {}; try { JSON.parse(d.body || '[]').forEach(function (x) { found[x.id] = x; }); } catch (e) { }
+      return Promise.all(list.map(function (p) {
+        p._pending = true;
+        return syncOne(p, found).then(function (n) { total += n; p._pending = false; }, function () { p._pending = false; });
+      }));
+    }).then(function () { clearTimeout(guard); finish(); }, function () { clearTimeout(guard); finish(); });
+    return Promise.resolve();
   };
   function note(t) { if (!$('.scrim') && !$('.focusscreen')) O.toast(t); }
 
@@ -173,21 +196,30 @@
   O.syncChipHtml = function () {
     var on = O.online(), ps = peers();
     if (!ps.length) return '<span class="syncchip" title="' + (on ? 'Online' : 'Offline') + '"><i class="' + (on ? '' : 'off') + '"></i>' + (on ? 'Online' : 'Offline') + '</span>';
-    var last = Math.max.apply(null, ps.map(function (p) { return p.last || 0; })), err = ps.every(function (p) { return p.error; });
-    var label = O.ui.syncing ? 'Syncing…' : !on ? 'Offline' : err ? 'Not synced' : 'Synced ' + ago(last);
-    return '<button class="syncchip" data-act="syncNow" title="Tap to sync with ' + esc(ps.map(function (p) { return p.name; }).join(', ')) + '"><i class="' + (O.ui.syncing ? 'spin' : !on || err ? 'off' : '') + '"></i>' + label + '</button>';
+    var okp = ps.filter(function (p) { return !p.error; }), last = Math.max.apply(null, okp.map(function (p) { return p.last || 0; }).concat([0])), err = !okp.length, part = okp.length && okp.length < ps.length;
+    var label = O.ui.syncing ? 'Syncing…' : !on ? 'Offline' : err ? 'Not synced' : last ? 'Synced ' + ago(last) : 'Synced';
+    var tip = ps.map(function (p) { return p.name + ': ' + (p.error ? 'not reached' : p.last ? 'synced ' + ago(p.last) + ' ago' : 'not yet'); }).join(' · ') + ' — tap to sync now';
+    return '<button class="syncchip" data-act="syncNow" title="' + esc(tip) + '"><i class="' + (O.ui.syncing ? 'spin' : !on || err ? 'off' : part ? 'part' : '') + '"></i>' + label + '</button>';
   };
   function refreshChip() { document.querySelectorAll('.syncchip').forEach(function (c) { var t = document.createElement('div'); t.innerHTML = O.syncChipHtml(); c.parentNode.replaceChild(t.firstChild, c); }); }
   function refreshDevices() { var d = $('#devicesec'); if (d) { var t = document.createElement('div'); t.innerHTML = O.renderDevices(); d.parentNode.replaceChild(t.firstChild, d); } }
 
+  O.syncWhy = function (p) {
+    return p.error === 'unpaired' ? 'Pairing was removed on that device. Pair again.' : p.error === 'busy' ? 'It was busy, will try again' :
+      p.error === 'closed' ? 'Orbit isn\'t open on it' : p.seen ? 'Found it, but it didn\'t answer (keep Orbit open on it)' : 'Not found on this Wi-Fi. Open Orbit on it';
+  };
+  O.syncPeersList = function () { return peers(); };
+  O.syncAgo = ago;
   // ---- Settings → Devices ----
   O.renderDevices = function () {
     var me = info(), ps = peers(), s = O.S();
     if (!O.syncSupported()) return '<div class="sec rise" id="devicesec"><h3>Devices</h3><div class="srow"><div class="sl"><b>Wi-Fi sync</b><small>Available in the Orbit app on Android and Windows</small></div></div></div>';
     var h = '<div class="sec rise" id="devicesec"><h3>Devices · Wi-Fi sync</h3>' +
       '<div class="srow"><div class="sl"><b>This device</b><small>' + esc(me.name || 'This device') + ((me.ips || []).length ? ' · ' + esc(me.ips[0]) : ' · not on Wi-Fi') + '</small></div><input class="inp" data-set="deviceName" value="' + esc(s.deviceName || '') + '" placeholder="Rename" style="width:120px;height:34px;font-size:13px"></div>';
+    if (me.running === false) h += '<div class="banner amber" style="margin:8px 0">' + I.bell + '<span class="grow">Sync on this device isn\'t running. Close Orbit fully (also from the tray) and open it again.</span></div>';
+    if (me.firewall === 'missing') h += '<div class="srow"><span class="devdot off"></span><div class="sl"><b>Let your tablet and phone reach this laptop</b><small>Windows Firewall may be blocking Orbit, so your other devices can\'t send changes here. Windows will ask you to allow it once.</small></div><button class="btn small violet" data-act="fwFix">Allow</button></div>';
     ps.forEach(function (p) {
-      h += '<div class="srow"><span class="devdot ' + (p.error ? 'off' : '') + '"></span><div class="sl"><b>' + esc(p.name) + '</b><small>' + (p.error === 'unpaired' ? 'Pairing was removed on that device. Pair again.' : p.error ? 'Couldn\'t reach it · last synced ' + (p.last ? ago(p.last) + ' ago' : 'never') : 'Synced ' + (p.last ? ago(p.last) + (ago(p.last) === 'now' ? '' : ' ago') : 'never')) + (p.keys ? ' · shares AI keys' : '') + '</small></div>' +
+      h += '<div class="srow"><span class="devdot ' + (p.error ? 'off' : '') + '"></span><div class="sl"><b>' + esc(p.name) + '</b><small>' + (p.error ? O.syncWhy(p) + ' · last synced ' + (p.last ? ago(p.last) + ' ago' : 'never') : 'Synced ' + (p.last ? ago(p.last) + (ago(p.last) === 'now' ? '' : ' ago') : 'never')) + (p.keys ? ' · shares AI keys' : '') + '</small></div>' +
         '<span style="display:flex;gap:6px"><button class="btn small line" data-act="syncNow">Sync</button><button class="btn small ghost" data-act="unpair" data-id="' + esc(p.id) + '" aria-label="Remove ' + esc(p.name) + '">' + I.trash + '</button></span></div>';
     });
     h += '<div class="srow"><div class="sl"><b>' + (ps.length ? 'Add another device' : 'Pair a device') + '</b><small>Phone, tablet or laptop on the same Wi-Fi. Everything is encrypted.</small></div><button class="btn small violet" data-act="pairDevice">Pair</button></div></div>';
@@ -282,6 +314,11 @@
   var prevExtra = O.extraAct;
   O.extraAct = function (act, el, e) {
     if (act === 'syncNow') { O.syncNow(true); return true; }
+    if (act === 'fwFix') {
+      O.toast('Windows will ask to allow Orbit. Choose Yes.', { ms: 5000 });
+      O.call('firewallFix', [], 130000).then(function (r) { O.toast(r.ok ? 'Done. Your devices can reach this laptop now.' : 'Not changed. You can try again any time.', { tick: r.ok }); refreshDevices(); if (r.ok) scheduleSync(800); });
+      return true;
+    }
     if (act === 'pairDevice') { pairSheet(); return true; }
     if (act === 'unpair') {
       if (!el._sure) { el._sure = true; el.classList.add('danger'); O.toast('Tap again to remove this device'); setTimeout(function () { el._sure = false; }, 3000); return true; }
@@ -296,6 +333,9 @@
   App.onResume = function () { if (prevResume) prevResume.apply(App, arguments); pushPeersToNative(); scheduleSync(800); };
   (function init() { if (!O.data) { setTimeout(init, 100); return; } pushPeersToNative(); track(); })();
   setTimeout(function () { if (O.data) scheduleSync(10); }, 2500);
-  setInterval(function () { if (!document.hidden) scheduleSync(10); }, 120000);
+  var desktop = /Windows/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent);
+  setInterval(function () { if (!document.hidden || desktop) scheduleSync(10); }, desktop ? 60000 : 90000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) scheduleSync(600); });
+  window.addEventListener('focus', function () { scheduleSync(600); });
   window.addEventListener('online', function () { scheduleSync(1500); });
 })();

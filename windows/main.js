@@ -482,7 +482,7 @@ function startSync() {
       } catch (e) { reply(500, {}); }
     });
   });
-  server.on('error', () => { server = null; });
+  server.on('error', () => { server = null; setTimeout(startSync, 15000); });
   server.listen(PORT, '0.0.0.0');
   udp = dgram.createSocket({ type: 'udp4', reuseAddr: true });
   udp.on('message', (msg, rinfo) => {
@@ -519,9 +519,28 @@ function discover() {
     setTimeout(() => { try { s.close(); } catch (e) { } resolve(JSON.stringify(list)); }, 1500);
   });
 }
+// Talks to another Orbit on the Wi-Fi. Gives up on a device that isn't there after 3.5 s instead of waiting the full timeout.
+function lanPost(hostPort, p, body, timeout) {
+  return new Promise((resolve) => {
+    const [h, port] = hostPort.split(':');
+    let done = false; const end = (v) => { if (!done) { done = true; clearTimeout(all); resolve(v); } };
+    const req = http.request({ host: h, port: +port || PORT, path: p, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, (res) => {
+      const parts = []; res.on('data', (c) => parts.push(c));
+      res.on('end', () => { const t = Buffer.concat(parts).toString('utf8'); end(res.statusCode >= 200 && res.statusCode < 300 ? [true, t] : [false, 'HTTP ' + res.statusCode + ' ' + t.slice(0, 300)]); });
+      res.on('error', (e) => end([false, 'No connection: ' + e.message]));
+    });
+    const all = setTimeout(() => { req.destroy(); end([false, 'No connection: timeout']); }, timeout || 20000);
+    req.on('socket', (sock) => {
+      const ct = setTimeout(() => { if (sock.connecting) { req.destroy(); end([false, 'No connection: not found on Wi-Fi']); } }, 3500);
+      sock.on('connect', () => clearTimeout(ct));
+    });
+    req.on('error', (e) => end([false, 'No connection: ' + (e.code || e.message)]));
+    req.end(body);
+  });
+}
 async function postJson(host, p, obj, timeout) {
   const h = host.includes(':') ? host : host + ':' + PORT;
-  const r = await request('POST', 'http://' + h + p, { 'Content-Type': 'application/json' }, JSON.stringify(obj), timeout);
+  const r = await lanPost(h, p, JSON.stringify(obj), timeout);
   if (!r[0]) throw new Error(r[1]);
   const o = JSON.parse(r[1]);
   if (o.error) throw new Error(o.error);
@@ -529,6 +548,37 @@ async function postJson(host, p, obj, timeout) {
 }
 
 // ---------- bridge (window.Android in the page) ----------
+// ---------- Windows Firewall: let the tablet and phone reach this laptop ----------
+const FW = 'Orbit Wi-Fi sync';
+function firewallStatus() {
+  if (process.platform !== 'win32') return 'ok';
+  try {
+    const out = require('child_process').execFileSync('netsh', ['advfirewall', 'firewall', 'show', 'rule', 'name=' + FW], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    return /47321/.test(out) && /47322/.test(out) ? 'ok' : 'missing';
+  } catch (e) { return 'missing'; }
+}
+let fwCache = null, fwAt = 0;
+function firewallCache() { if (!fwCache || Date.now() - fwAt > 60000) { fwCache = firewallStatus(); fwAt = Date.now(); } return fwCache; }
+function firewallFix() {
+  return new Promise((resolve) => {
+    if (process.platform !== 'win32') return resolve([true, 'ok']);
+    const exe = process.execPath;
+    const bat = path.join(app.getPath('temp'), 'orbit-firewall.cmd');
+    fs.writeFileSync(bat, [
+      '@echo off',
+      `netsh advfirewall firewall delete rule name="${FW}" >nul 2>&1`,
+      `netsh advfirewall firewall add rule name="${FW}" dir=in action=allow protocol=TCP localport=47321 profile=any program="${exe}"`,
+      `netsh advfirewall firewall add rule name="${FW}" dir=in action=allow protocol=UDP localport=47322 profile=any program="${exe}"`
+    ].join('\r\n'));
+    // Windows asks once (the "allow changes" prompt). Only Orbit's two ports are opened, and only for Orbit itself; every message is still encrypted and needs pairing.
+    const ps = `Start-Process -FilePath cmd.exe -ArgumentList '/c','"${bat.replace(/'/g, "''")}"' -Verb RunAs -Wait -WindowStyle Hidden`;
+    require('child_process').execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 120000 }, () => {
+      try { fs.unlinkSync(bat); } catch (e) { }
+      const st = firewallStatus(); resolve([st === 'ok', st]);
+    });
+  });
+}
+
 const sync = {
   load: () => readData(),
   save: (json) => { writeData(json); schedule(); maybeDailyBackup(); return true; },
@@ -599,7 +649,7 @@ const sync = {
   queueSave: () => { if (!fs.existsSync(LAST_WAV)) return ''; const id = 'v' + Date.now() + '.wav'; fs.copyFileSync(LAST_WAV, path.join(QUEUE, id)); return id; },
   queueList: () => JSON.stringify(fs.readdirSync(QUEUE).filter((f) => f.endsWith('.wav')).sort()),
   queueDelete: (id) => { try { fs.unlinkSync(path.join(QUEUE, path.basename(id))); } catch (e) { } return true; },
-  syncInfo: () => JSON.stringify({ id: deviceId(), name: deviceName(), port: PORT, ips: ips(), running: !!server }),
+  syncInfo: () => JSON.stringify({ id: deviceId(), name: deviceName(), port: PORT, ips: ips(), running: !!server && server.listening, firewall: firewallCache() }),
   syncSetPeers: (json) => { peerSecrets = {}; try { JSON.parse(json).forEach((p) => { if (p.secret) peerSecrets[p.id] = Buffer.from(p.secret, 'base64'); }); } catch (e) { } return true; },
   syncPairBegin: (pin) => { startSync(); pairPin = pin; pairUntil = Date.now() + 5 * 60000; return true; },
   syncPairEnd: () => { pairPin = null; return true; },
@@ -676,6 +726,7 @@ const asyncCalls = {
     return request('POST', geminiUrl(model), { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, JSON.stringify(body), 60000);
   },
   syncDiscover: async () => [true, await discover()],
+  firewallFix: async () => { const r = await firewallFix(); fwCache = null; return r; },
   syncPair: async (host, pin, hello) => {
     try {
       const salt = crypto.randomBytes(16), key = pinKey(pin, salt);
@@ -708,7 +759,7 @@ const asyncCalls = {
   syncRequest: async (host, secret, json) => {
     try {
       const key = Buffer.from(secret, 'base64');
-      const o = await postJson(host, '/sync', { id: deviceId(), box: seal(key, json) }, 25000);
+      const o = await postJson(host, '/sync', { id: deviceId(), box: seal(key, json) }, 20000);
       return [true, open(key, o.box)];
     } catch (e) { return [false, e.message]; }
   }
@@ -771,7 +822,8 @@ app.whenReady().then(() => {
   globalShortcut.register('Control+Shift+O', () => { if (win.isVisible() && win.isFocused()) win.hide(); else show(); });
   nativeTheme.on('updated', () => send('onSystemTheme'));
   powerMonitor.on('resume', () => { schedule(); send('onResume'); });
-  win.on('show', () => send('onResume'));
+  let lastResume = 0; const resume = () => { if (Date.now() - lastResume > 20000) { lastResume = Date.now(); send('onResume'); } };
+  win.on('show', resume); win.on('focus', resume); win.on('restore', resume);
 });
 app.on('before-quit', () => { quitting = true; });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); try { server && server.close(); udp && udp.close(); } catch (e) { } });

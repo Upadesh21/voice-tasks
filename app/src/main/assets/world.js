@@ -379,7 +379,7 @@
   function waAdd(it) {
     var t = Object.assign({}, it.tasks[0] || {});
     t.notes = (t.notes || '') + (t.notes ? '\n' : '') + 'WhatsApp · ' + it.title + ': ' + (it.quote || '');
-    O.addTasks([t], 'share'); it.done = true;
+    O.addTasks([t], 'share'); it.done = true; it.updated = Date.now();
   }
   O.renderWaSettings = function () {
     if (!O.notifSupported()) return '';
@@ -417,9 +417,9 @@
       case 'waChat': { var ws2 = waSettings(), n = el.getAttribute('data-name'); ws2.chats[n] = !ws2.chats[n]; O.save(); pushWaPrefs(); O.render(); return true; }
       case 'waOpt': { var ws3 = waSettings(), k = el.getAttribute('data-key'); ws3[k] = ws3[k] === false; O.save(); O.render(); return true; }
       case 'waAdd': { var it = (O.data.review || []).filter(function (r) { return r.id === id; })[0]; if (it) { waAdd(it); O.save(); O.render(); O.toast('Task added', { tick: true }); } return true; }
-      case 'waSkip': { var it2 = (O.data.review || []).filter(function (r) { return r.id === id; })[0]; if (it2) { it2.done = true; O.save(); O.render(); } return true; }
+      case 'waSkip': { var it2 = (O.data.review || []).filter(function (r) { return r.id === id; })[0]; if (it2) { it2.done = true; it2.updated = Date.now(); O.save(); O.render(); } return true; }
       case 'waAddAll': { var n2 = 0; (O.data.review || []).forEach(function (r) { if (!r.done && r.kind === 'wa') { waAdd(r); n2++; } }); O.save(); O.render(); O.toast(n2 + ' tasks added', { tick: true }); return true; }
-      case 'waSkipAll': (O.data.review || []).forEach(function (r) { if (!r.done && r.kind === 'wa') r.done = true; }); O.save(); O.render(); return true;
+      case 'waSkipAll': (O.data.review || []).forEach(function (r) { if (!r.done && r.kind === 'wa') { r.done = true; r.updated = Date.now(); } }); O.save(); O.render(); return true;
       case 'openReview': { var r0 = (O.data.review || []).filter(function (r) { return r.id === id; })[0]; if (r0 && r0.kind === 'wa') { O.go('waReview'); return true; } break; }
     }
     return prev ? prev(act, el, e) : false;

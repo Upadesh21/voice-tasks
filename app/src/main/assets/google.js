@@ -68,7 +68,8 @@
     var label = (s.gmailLabel || 'Orbit').trim(), seen = O.data.mailSeen = O.data.mailSeen || {};
     var q = encodeURIComponent('label:"' + label.replace(/"/g, '') + '" newer_than:30d');
     return api('GET', 'https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=15&q=' + q).then(function (r) {
-      if (!r.ok) { busy = false; if (manual) O.toast(why(r, 'Gmail'), { ms: 9000 }); return 0; }
+      if (!r.ok) { busy = false; s.gmailErr = why(r, 'Gmail'); O.save(); if (manual) O.toast(s.gmailErr, { ms: 9000 }); return 0; }
+      if (s.gmailErr) { s.gmailErr = ''; }
       var ids = ((j(r) || {}).messages || []).map(function (m) { return m.id; }).filter(function (id) { return !seen[id]; }).slice(0, 5);
       if (!ids.length) { busy = false; s.gmailChecked = Date.now(); O.save(); if (manual) O.toast('No new emails with the ' + label + ' label'); return 0; }
       var chain = Promise.resolve(0);
@@ -85,7 +86,7 @@
               var res = null;
               if (ar.ok) { try { res = P.parseGemini(ar.body, new Date(), settings); } catch (e) { res = null; } }
               var link = 'https://mail.google.com/mail/u/0/#all/' + (m.threadId || id);
-              O.data.review.push({ id: 'rv' + id, kind: 'mail', mailId: id, link: link, title: subject, meta: 'Email from ' + (from || 'someone'), at: Date.now(), tasks: res && res.tasks ? res.tasks : [], via: ar.via || '' });
+              O.data.review.push({ id: 'rv' + id, updated: Date.now(), kind: 'mail', mailId: id, link: link, title: subject, meta: 'Email from ' + (from || 'someone'), at: Date.now(), tasks: res && res.tasks ? res.tasks : [], via: ar.via || '' });
               O.save();
               return n + 1;
             });
@@ -107,7 +108,7 @@
   };
   function openReview(id) {
     var r = (O.data.review || []).filter(function (x) { return x.id === id; })[0]; if (!r) return;
-    function finish() { r.done = true; O.data.review = O.data.review.filter(function (x) { return !x.done || Date.now() - x.at < 7 * O.DAY; }); O.save(); O.render(); }
+    function finish() { r.done = true; r.updated = Date.now(); O.data.review = O.data.review.filter(function (x) { return !x.done || Date.now() - x.at < 7 * O.DAY; }); O.save(); O.render(); }
     O.reviewTasks(r.title, {
       title: 'From email', source: 'email', preset: { ok: true, tasks: r.tasks, via: r.via },
       headHtml: '<div class="mailhead"><span class="aic">' + I.maillabel + '</span><div class="grow"><b>' + esc(r.title) + '</b><small>' + esc(r.meta) + '</small></div><button class="btn small line" data-openmail="' + esc(r.link) + '">Open email</button></div>',
@@ -226,7 +227,7 @@
     if (window.Android && Android.platform && Android.platform() === 'windows') h += '<div class="srow link" data-act="gClient"><div class="sl"><b>Google app ID</b><small>' + (s.googleClientId ? 'Set · ' + esc(s.googleClientId.slice(0, 18)) + '…' : 'Needed on Windows: your own Desktop OAuth client') + '</small></div><span style="color:var(--faint)">›</span></div>';
     if (!on) return h + '</div>';
     var rv = (O.data.review || []).filter(function (r) { return !r.done; }).length;
-    h += '<div class="srow"><div class="sl"><b>Gmail label</b><small>Add this label to an email to turn it into tasks · checked every 10 min' + (s.gmailChecked ? ' · last ' + esc(O.fmtTime(s.gmailChecked)) : '') + '</small></div><span style="display:flex;gap:8px;align-items:center"><input class="inp" data-set="gmailLabel" value="' + esc(s.gmailLabel || 'Orbit') + '" style="width:96px;height:34px;font-size:13px"><button class="switch' + (s.gmailOn !== false ? ' on' : '') + '" role="switch" aria-checked="' + (s.gmailOn !== false) + '" data-act="toggleGmail"></button></span></div>' +
+    h += '<div class="srow"><div class="sl"><b>Gmail label</b><small>Add this label to an email to turn it into tasks · checked every 10 min' + (s.gmailChecked ? ' · last ' + esc(O.fmtTime(s.gmailChecked)) : '') + (s.gmailErr ? '<br><span style="color:var(--danger,#C0392B)">' + esc(s.gmailErr) + '</span>' : '') + '</small></div><span style="display:flex;gap:8px;align-items:center"><input class="inp" data-set="gmailLabel" value="' + esc(s.gmailLabel || 'Orbit') + '" style="width:96px;height:34px;font-size:13px"><button class="switch' + (s.gmailOn !== false ? ' on' : '') + '" role="switch" aria-checked="' + (s.gmailOn !== false) + '" data-act="toggleGmail"></button></span></div>' +
       '<div class="srow"><div class="sl"><b>Check now</b><small>' + (rv ? rv + ' waiting for review on Home' : 'Nothing waiting') + '</small></div><button class="btn small line" data-act="gCheck">Check</button></div>' +
       '<div class="srow"><span class="gic">' + I.cloud + '</span><div class="sl"><b>Drive backup</b><small>Weekly, encrypted, in Orbit\'s private Drive folder' + (s.driveBackupAt ? ' · last ' + esc(O.fmtDay(s.driveBackupAt)) : '') + (s.driveError ? '<br><span style="color:var(--coralink)">' + esc(s.driveError) + '</span>' : '') + '</small></div><button class="switch' + (s.driveBackup ? ' on' : '') + '" role="switch" aria-checked="' + !!s.driveBackup + '" data-act="toggleDrive"></button></div>' +
       '<div class="srow"><span class="gic">' + (I.cal || I.clock) + '</span><div class="sl"><b>Google Calendar</b><small>' + (s.calError === 'reconnect' ? '<span style="color:var(--coralink)">Tap Disconnect, then Connect again to allow Calendar</span>' : 'Meetings show in Today; Plan my day works around them' + (O.cal && O.cal.at ? ' · updated ' + esc(O.fmtTime(O.cal.at)) : '')) + '</small></div><span style="display:flex;gap:8px;align-items:center"><button class="btn small line" data-act="calRefresh">Refresh</button><button class="switch' + (s.calOn !== false ? ' on' : '') + '" role="switch" aria-checked="' + (s.calOn !== false) + '" data-act="calToggle"></button></span></div>' +
@@ -276,7 +277,8 @@
   // background: Gmail every 10 minutes while open; Drive weekly
   function tick() {
     var s = O.S();
-    if (!s.googleEmail || !O.online() || document.hidden) return;
+    var desktop = /Windows/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent);
+    if (!s.googleEmail || !O.online() || (document.hidden && !desktop)) return;
     if (s.gmailOn !== false && Date.now() - (s.gmailChecked || 0) > 10 * 60000) O.checkMail(false);
     if (s.driveBackup && Date.now() - (s.driveBackupAt || 0) > 7 * O.DAY) O.driveBackup(false);
   }

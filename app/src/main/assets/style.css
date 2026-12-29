@@ -1538,3 +1538,45 @@ html:not(.pdfdraw) .pdfink { pointer-events: none; }
 .rdtext.font-serif { font-family: Georgia, 'Noto Serif', 'Source Serif 4', 'Times New Roman', serif; }
 .rdtop .pgrow .wring { display: inline-grid; } .rdtop .pgrow .wring > span { display: inline-flex; color: var(--ink); } .rdtop .pgrow .wring b { font-size: 13px; }
 .inkhand.on { background: var(--accentbg, #E3F2EE); color: var(--link); }
+
+/* ===== 2.6.56: laptop layout — page header that never crams, wider pages, side rail ===== */
+.pagehead { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; row-gap: 8px; }
+.pagehead.overlay { margin-bottom: -34px; position: relative; z-index: 2; pointer-events: none; }
+.pagehead.overlay > * { pointer-events: auto; }
+.pagehead .phclocks { margin-right: auto; min-width: 0; }
+.pagehead .phchips { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.pagehead .searchbtn, .pagehead .syncchip, .pagehead .wxchip { white-space: nowrap; flex: none; }
+.searchbtn .kbd, kbd.kbd { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; margin-left: 4px; font: 600 10.5px/1 var(--sans, Inter, system-ui, sans-serif); letter-spacing: .02em; white-space: nowrap; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); color: var(--muted); }
+.tzstrip .tz, .tzstrip .tz * { white-space: nowrap; }
+.capbar .tags { white-space: nowrap; flex: none; }
+/* when space is tight the button labels go, the icons and shortcut stay */
+@media (max-width: 1180px) { .pagehead .searchbtn .lbl { display: none; } .pagehead .phclocks .tz small { display: none; } }
+@media (max-width: 1040px) { .pagehead .searchbtn .kbd { display: none; } .capbar .tags { display: none; } }
+/* wider pages on big screens */
+@media (min-width: 1500px) { .page { max-width: 960px; } .page.wide { max-width: 1240px; } .page.homepage { max-width: 1520px; } }
+@media (min-width: 1800px) { .page.homepage { max-width: 1680px; } }
+.wboard { grid-auto-flow: row dense; }
+/* the rail */
+.page.railed { max-width: 1240px; }
+@media (min-width: 1600px) { .page.railed { max-width: 1400px; } }
+.withrail { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; align-items: start; }
+@media (min-width: 1600px) { .withrail { grid-template-columns: minmax(0, 1fr) 360px; } }
+.railmain { min-width: 0; }
+.rail { position: sticky; top: 8px; display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 130px); overflow-y: auto; padding: 2px 2px 20px; scrollbar-width: thin; }
+.rail .wcard { animation: none; }
+.rail .wh { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13.5px; } .rail .wh .whr { margin-left: auto; font-size: 12px; color: var(--faint); }
+.rrow { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; padding: 8px 6px; border-radius: 10px; color: var(--ink); background: none; }
+.rrow:hover, .rtask:hover { background: var(--bg); }
+.rrow .grow, .rdev .grow { flex: 1; min-width: 0; }
+.rrow b, .rdev b { display: block; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rrow small, .rdev small { display: block; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rri { width: 28px; height: 28px; border-radius: 9px; background: var(--bg); display: grid; place-items: center; color: var(--link); flex: none; }
+.rri svg { width: 15px; height: 15px; }
+.rday + .rday { border-top: 1px solid var(--line2, var(--line)); margin-top: 6px; padding-top: 6px; }
+.rdh { display: flex; align-items: baseline; gap: 6px; font-size: 12.5px; margin-bottom: 2px; } .rdh span { color: var(--faint); font-size: 11.5px; }
+.rtask { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 5px 6px; border-radius: 8px; background: none; color: var(--ink); font-size: 13px; }
+.rtask i { width: 7px; height: 7px; border-radius: 50%; flex: none; } .rtask .grow { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .rtask em { font-style: normal; font-size: 11.5px; color: var(--faint); flex: none; }
+.rdev { display: flex; align-items: center; gap: 10px; padding: 6px 2px; }
+.devdot.spin { background: var(--accent, #0B8574); animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+.syncchip i.part { background: #E0A100; }
