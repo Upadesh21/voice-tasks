@@ -40,7 +40,7 @@
   }
   O.rdSyncPayload = function () {
     var r = O.rd();
-    var books = {}; Object.keys(r.books).forEach(function (k) { var b = r.books[k]; books[k] = { id: b.id, src: b.src, title: b.title, author: b.author, year: b.year, gid: b.gid, url: b.url, handle: b.handle, kind: b.kind, shelf: b.shelf, pos: b.pos, pct: b.pct, updated: b.updated || 0, added: b.added }; });
+    var books = {}; Object.keys(r.books).forEach(function (k) { var b = r.books[k]; books[k] = { id: b.id, src: b.src, title: b.title, author: b.author, year: b.year, gid: b.gid, url: b.url, handle: b.handle, kind: b.kind, shelf: b.shelf, pos: b.pos, pct: b.pct, updated: b.updated || 0, added: b.added, split2: b.split2 }; });
     return { books: books, hl: r.hl, words: r.words, ink: r.ink, stats: r.stats };
   };
   O.rdMerge = function (p) {
@@ -49,7 +49,7 @@
     Object.keys(p.books || {}).forEach(function (k) {
       var x = p.books[k], m = r.books[k];
       if (!m) { r.books[k] = x; n++; }
-      else if ((x.updated || 0) > (m.updated || 0)) { ['shelf', 'pos', 'pct', 'updated', 'title'].forEach(function (f) { if (x[f] != null) m[f] = x[f]; }); n++; }
+      else if ((x.updated || 0) > (m.updated || 0)) { ['shelf', 'pos', 'pct', 'updated', 'title', 'split2'].forEach(function (f) { if (x[f] != null) m[f] = x[f]; }); n++; }
     });
     n += mergeList(r.hl, p.hl) + mergeList(r.words, p.words) + mergeList(r.ink, p.ink);
     if (p.stats && p.stats.days) Object.keys(p.stats.days).forEach(function (d) { if ((p.stats.days[d] || 0) > (r.stats.days[d] || 0)) { r.stats.days[d] = p.stats.days[d]; n++; } });

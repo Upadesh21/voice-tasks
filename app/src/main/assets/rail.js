@@ -19,7 +19,7 @@
 
   function reviewCard() {
     var r = (O.data.review || []).filter(function (x) { return !x.done; }).sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
-    var inbox = O.open().filter(function (t) { return t.inbox; }).length;
+    var inbox = O.inboxList().length;
     if (!r.length && !inbox) return '';
     var icon = function (k) { return k === 'mail' ? (I.maillabel || I.note) : k === 'wa' ? (I.wa || I.note) : k === 'image' ? (I.img || I.note) : I.note; };
     return '<div class="wcard rcard">' + hd(I.inbox || I.note, 'Needs your review', r.length + inbox ? String(r.length + inbox) : '') +
@@ -27,13 +27,13 @@
         var act = x.kind === 'mail' ? 'data-act="openReview" data-id="' + esc(x.id) + '"' : x.kind === 'wa' ? 'data-act="go" data-view="waReview"' : 'data-act="go" data-view="inbox"';
         return '<button class="rrow" ' + act + '><span class="rri">' + icon(x.kind) + '</span><span class="grow"><b>' + esc(x.title || 'Item') + '</b><small>' + esc(x.meta || '') + '</small></span></button>';
       }).join('') + (r.length > 5 ? '<div class="wsmall">+' + (r.length - 5) + ' more</div>' : '') +
-      (inbox ? '<button class="rrow" data-act="go" data-view="inbox"><span class="rri">' + (I.inbox || I.note) + '</span><span class="grow"><b>' + inbox + ' in Inbox</b><small>Tasks without a date yet</small></span></button>' : '') + '</div>';
+      (inbox ? '<button class="rrow" data-act="go" data-view="inbox"><span class="rri">' + (I.inbox || I.note) + '</span><span class="grow"><b>' + inbox + ' in Inbox</b><small>No date yet, or worth a check</small></span></button>' : '') + '</div>';
   }
   function daysCard() {
     var t0 = O.today0(), out = [], start = O.ui.view === 'upcoming' ? 0 : 1;
     for (var d = start; d < start + 3; d++) {
       var a = O.addDays(t0, d), b = O.addDays(t0, d + 1);
-      var ts = O.open().filter(function (t) { return t.due && t.due >= a && t.due < b; }).sort(O.byDue);
+      var ts = O.open().filter(function (t) { return t.due && (t.due >= a || d === 0) && t.due < b; }).sort(O.byDue);
       out.push('<div class="rday"><div class="rdh"><b>' + (d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : O.WD[new Date(a).getDay()]) + '</b><span>' + new Date(a).getDate() + ' ' + O.MO[new Date(a).getMonth()] + '</span></div>' +
         (ts.length ? ts.slice(0, 4).map(function (t) { return '<button class="rtask" data-act="open" data-id="' + esc(t.id) + '"><i style="background:' + esc(O.color(t.area)) + '"></i><span class="grow">' + esc(t.title) + '</span><em>' + (O.hasTime(t) ? esc(O.fmtTime(t.due)) : '') + '</em></button>'; }).join('') + (ts.length > 4 ? '<div class="wsmall">+' + (ts.length - 4) + ' more</div>' : '') : '<div class="wsmall">Nothing planned</div>') + '</div>');
     }

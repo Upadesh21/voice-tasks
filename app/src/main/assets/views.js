@@ -228,8 +228,7 @@
     return 'You have <b>' + c.today + (c.today === 1 ? ' task' : ' tasks') + '</b> left today' + (c.carried ? ', ' + c.carried + ' carried over from earlier.' : '.');
   }
   function weekDone() {
-    var d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-    var from = d.getTime();
+    var from = O.weekStart();
     return O.all().filter(function (t) { return t.done && t.doneAt >= from; }).length;
   }
   function tabs(on, c) {
@@ -239,8 +238,27 @@
   }
   O.phoneTabs = function (on) { return tabs(on, O.counts()); };
 
+  // Reminders that can't be seen or heard: say so while there's still time to fix it.
+  O.reminderProblem = function () {
+    var k = 'ok', A = window.Android;
+    try { k = typeof A.reminderHealth === 'function' ? A.reminderHealth() : A.canNotify() ? 'ok' : 'noperm'; } catch (e) { }
+    return k === 'noperm' ? { k: k, t: 'Notifications are off, so your reminders can\'t appear.', act: 'allowNotify', b: 'Allow' } :
+      k === 'off' ? { k: k, t: 'Orbit\'s reminders are turned off in Android settings.', act: 'appSettings', b: 'Open settings' } :
+      k === 'dnd' ? { k: k, t: 'Do Not Disturb is on, so reminders may not ring.', act: 'soundSettings', b: 'Open settings' } :
+      k === 'silent' ? { k: k, t: 'Your sound is off, so reminders won\'t ring.', act: 'soundSettings', b: 'Open settings' } : null;
+  };
+  O.reminderBanner = function () {
+    var now = Date.now(), soon = O.open().filter(function (t) { return t.due && O.hasTime(t) && t.remind !== false && t.due > now; }).sort(O.byDue)[0];
+    if (!soon) return '';
+    var p = O.reminderProblem(); if (!p) return '';
+    var quiet = p.k === 'dnd' || p.k === 'silent';   // often on purpose, so only when a reminder is close, and it can be put away for the day
+    if (quiet && soon.due > now + 12 * 3600000) return '';
+    try { if (localStorage.getItem('orbit-remind-hush') === O.dayKey() + p.k) return ''; } catch (e) { }   // per device, not synced
+    return '<div class="banner amber" data-remind="' + p.k + '">' + I.bell + '<span class="grow">' + p.t + ' Next: “' + esc(soon.title) + '”, ' + esc(O.fmtWhen(soon)) + '.</span><button data-act="' + p.act + '">' + p.b + '</button><button data-act="remindHush" data-k="' + p.k + '" style="font-weight:500">Not today</button></div>';
+  };
+
   O.renderBanners = function () {
-    var h = '', s = O.S(), d = O.data;
+    var h = O.reminderBanner(), s = O.S(), d = O.data;
     if (d.money && d.money.length && !s.paymentsNoticeDone) {
       h += '<div class="banner amber"><span class="grow">Payments were removed in Orbit 2.0. Save your ' + d.money.length + ' payment' + (d.money.length === 1 ? '' : 's') + ' as a spreadsheet file first.</span><button data-act="exportPayments">Save CSV</button><button data-act="paymentsLater" style="font-weight:500">Later</button></div>';
     }
@@ -361,8 +379,8 @@
   O.renderSettings = function () {
     var s = O.S(), A = window.Android, ver = '';
     try { ver = A.version(); } catch (e) { }
-    var canN = true, exact = true, last = '';
-    try { canN = A.canNotify(); exact = A.exactAlarmsAllowed(); last = A.lastBackup(); } catch (e) { }
+    var exact = true, last = '';
+    try { exact = A.exactAlarmsAllowed(); last = A.lastBackup(); } catch (e) { }
     var earlyLbl = s.defaultEarly ? s.defaultEarly + ' min before' : 'At the time';
     var langLbl = { auto: 'English + Nepali', en: 'English only', ne: 'Mostly Nepali' }[s.lang] || 'English + Nepali';
     var ai = '<div class="sec rise"><h3>AI &amp; voice</h3>' +
@@ -380,7 +398,7 @@
       row('Carry unfinished tasks', 'Show them in Today until done', sw(s.carryOver, 'toggle', ' data-key="carryOver"')) +
       row('Quiet hours', 'Reminders arrive silently', '<span style="display:flex;gap:6px;align-items:center"><input type="time" class="sel" data-set="quietStart" value="' + esc(s.quietStart) + '" style="width:108px">–<input type="time" class="sel" data-set="quietEnd" value="' + esc(s.quietEnd) + '" style="width:108px">' + sw(s.quietOn, 'toggle', ' data-key="quietOn"') + '</span>') +
       row('Default time', 'When you say a day but no time', '<input type="time" class="sel" data-set="defaultTime" value="' + esc(s.defaultTime) + '">') +
-      (canN ? '' : row('Notifications are off', 'Reminders can\'t appear until you allow them', '<button class="btn small violet" data-act="allowNotify">Allow</button>')) +
+      (function (p) { return p ? row(p.k === 'dnd' ? 'Do Not Disturb is on' : p.k === 'silent' ? 'Sound is off' : 'Notifications are off', p.t, '<button class="btn small violet" data-act="' + p.act + '">' + p.b + '</button>') : ''; })(O.reminderProblem()) +
       (exact ? '' : row('Exact reminder times', 'Allow “Alarms & reminders” so reminders ring on time', '<button class="btn small violet" data-act="exactAlarms">Allow</button>')) +
       row('Test a reminder', 'Rings in 10 seconds', '<button class="btn small line" data-act="testReminder">Test</button>') + '</div>';
     var dev = O.renderDevices ? O.renderDevices() : '';

@@ -170,7 +170,7 @@
   O.todayList = function () {
     var s0 = O.today0(), s1 = O.today1();
     return O.all().filter(function (t) {
-      if (t.done) return t.doneAt >= s0 && t.doneAt < s1 && (!t.due || t.due < s1);
+      if (t.done) return t.doneAt >= s0 && t.doneAt < s1;   // anything finished today counts, as on Home and Summary
       return t.due && t.due < s1;
     });
   };
@@ -182,6 +182,8 @@
     var today = O.todayList(), open = today.filter(function (t) { return !t.done; });
     return { today: open.length, done: today.length - open.length, total: today.length, inbox: O.inboxList().length, upcoming: O.upcomingList().length, carried: open.filter(O.isCarried).length };
   };
+  // The week starts on Sunday everywhere (Today, Weekly review).
+  O.weekStart = function (d) { var x = O.sod(d || Date.now()); return O.addDays(x, -new Date(x).getDay()); };
   O.areaCounts = function () {
     var out = {};
     O.open().forEach(function (t) {
@@ -284,7 +286,8 @@
     var t = O.get(id);
     if (!t) return;
     var now = Date.now();
-    if (kind === 'hour') O.update(id, { due: now + 3600000, hasTime: true, inbox: false });
+    // an hour later than planned; an hour from now if it's already due or has no time
+    if (kind === 'hour') O.update(id, { due: Math.max(now, O.hasTime(t) ? t.due : 0) + 3600000, hasTime: true, inbox: false });
     else if (kind === 'tonight') O.update(id, { due: O.atMinutes(now, 20 * 60), hasTime: true, inbox: false });
     else O.moveToDay(id, O.addDays(O.today0(), 1));
   };
@@ -546,7 +549,8 @@
     return O.ask(prompt, { timeout: mode === 'dump' ? 30000 : 15000 }).then(function (r) {
       if (!r.ok) return r;
       try {
-        var res = P.parseGemini(r.body, new Date(), settings);
+        var own = !mode || mode === 'text' || mode === 'dump';   // typed or spoken here, not a shared message
+        var res = P.parseGemini(r.body, new Date(), settings, own ? { text: text } : null);
         res.tasks.forEach(function (t) { if (t.duplicateOf && (exclude.indexOf(t.duplicateOf) >= 0 || !O.get(t.duplicateOf))) t.duplicateOf = null; });
         res.ok = true; res.via = r.via; return res;
       }
@@ -567,7 +571,7 @@
         var m = models[i];
         var cfg = P.genConfig({ model: m, noThinkingCfg: s.noThinkingCfg });
         return call('geminiAudio', [source || 'last', s.apiKey, m, prompt, JSON.stringify(cfg)], 70000).then(function (r) {
-          if (r.ok) { try { var res = P.parseGemini(r.body, new Date(), settings); res.ok = true; res.via = 'Gemini'; return res; } catch (e) { return { ok: false, kind: 'other' }; } }
+          if (r.ok) { try { var res = P.parseGemini(r.body, new Date(), settings, {}); res.ok = true; res.via = 'Gemini'; return res; } catch (e) { return { ok: false, kind: 'other' }; } }
           var k = errKind(r.body);
           if (k === 'key' || k === 'offline') return { ok: false, kind: k };
           if (k === 'thinking') { s.noThinkingCfg = true; }
@@ -696,8 +700,11 @@
   O.dayStats = function (day) {
     var s0 = O.sod(day), s1 = O.addDays(s0, 1), all = O.all();
     var done = all.filter(function (t) { return t.done && t.doneAt >= s0 && t.doneAt < s1; });
-    var planned = all.filter(function (t) { return (t.due && t.due >= s0 && t.due < s1) || (t.done && t.doneAt >= s0 && t.doneAt < s1) || (!t.done && t.due && t.due < s0 && s0 === O.today0()); });
+    var isToday = s0 === O.today0();
+    var planned = isToday ? O.todayList() : all.filter(function (t) { return (t.due && t.due >= s0 && t.due < s1) || (t.done && t.doneAt >= s0 && t.doneAt < s1); });
     var timedDone = done.filter(function (t) { return t.due && O.hasTime(t); });
+    // timed tasks that are late and still open count against "on time" too
+    var missed = all.filter(function (t) { return !t.done && t.due && O.hasTime(t) && t.due < s1 && t.due + 30 * 60000 < Date.now() && (isToday || t.due >= s0); }).length, timed = timedDone.length + missed;
     var onTime = timedDone.filter(function (t) { return t.doneAt <= t.due + 30 * 60000; }).length;
     var created = all.filter(function (t) { return t.created >= s0 && t.created < s1; });
     var hours = []; for (var h = 0; h < 24; h++) hours.push(0);
@@ -707,7 +714,7 @@
     O.focusList(s0, s1).forEach(function (f) { var k = f.area || 'Other'; (byArea[k] = byArea[k] || { done: 0, focus: 0 }).focus += f.minutes || 0; });
     return {
       day: s0, done: done.length, planned: Math.max(planned.length, done.length), doneList: done,
-      onTime: timedDone.length ? Math.round(onTime / timedDone.length * 100) : null, timedDone: timedDone.length,
+      onTime: timed ? Math.round(onTime / timed * 100) : null, onTimeN: onTime, timed: timed, timedDone: timedDone.length,
       captured: created.length, voice: created.filter(function (t) { return t.source === 'voice'; }).length, shared: created.filter(function (t) { return t.source === 'share'; }).length,
       focus: O.focusMinutes(s0, s1), sessions: O.focusList(s0, s1).length, hours: hours, byArea: byArea
     };
